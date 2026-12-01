@@ -1,0 +1,673 @@
+//! What both windows share: the settings, the history, the account and the network thread. The
+//! keyboard thread and the network thread send their news here; the hub routes each answer to the
+//! window that asked for it.
+//!
+//! Rule that keeps this safe: a window never updates the other window (or itself through the
+//! hub) while it is being updated; it defers the call with `cx.defer`.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures::channel::mpsc::UnboundedSender;
+use gpui_kit::component::searchable_list::{SearchableGroup, SearchableListItem};
+use gpui_kit::*;
+
+use deepl_rust_core::account::Info;
+use deepl_rust_core::deepl::WriteMode;
+use deepl_rust_core::history::{Entry, History};
+use deepl_rust_core::lang;
+use deepl_rust_core::settings::Settings;
+use deepl_rust_core::store::Store;
+use deepl_rust_core::sys::hook::{self, Gesture, SysEvent, TrayCommand, Trigger};
+use deepl_rust_core::sys::{capture, clip, ocr, window as win};
+use deepl_rust_core::worker::{Event, Job, Worker};
+
+use crate::main_view::MainView;
+use crate::quick::QuickView;
+
+/// DeepL Write's styles and tones, as its Russian interface names them.
+pub const STYLES: &[(&str, &str)] = &[("academic", "Академический"), ("business", "Деловой"), ("casual", "Разговорный"), ("simple", "Простой")];
+pub const TONES: &[(&str, &str)] = &[("confident", "Уверенный"), ("diplomatic", "Дипломатичный"), ("enthusiastic", "Воодушевленный"), ("friendly", "Дружелюбный")];
+pub const CHAR_LIMIT: usize = 5000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Owner {
+    Quick,
+    Main,
+    Write,
+}
+
+/// Which language list is meant.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListKind {
+    Source,
+    Target,
+    WriteLang,
+    FileTarget,
+    ImageTarget,
+    Main,
+    Second,
+}
+
+pub enum Msg {
+    Sys(SysEvent),
+    Net(Event),
+    Recognised { result: Result<String, String>, anchor: (i32, i32), millis: u64 },
+}
+
+/// One row of a language list.
+#[derive(Clone, Debug)]
+pub struct Lang {
+    pub code: SharedString,
+    pub name: SharedString,
+}
+
+impl SearchableListItem for Lang {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.code
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty() || self.name.to_lowercase().contains(&query) || self.code.to_lowercase().starts_with(&query)
+    }
+}
+
+pub struct Hub {
+    pub store: Store,
+    pub settings: Settings,
+    pub history: History,
+    pub worker: Worker,
+    pub tx: UnboundedSender<Msg>,
+    pub info: Info,
+    pub signed_in: bool,
+    pub signing_in: bool,
+    pub attempt: u64,
+    next_id: u64,
+    /// The newest request of each window; older answers are stale and ignored.
+    requests: Vec<(Owner, u64)>,
+    pub after_sign_in: Option<Owner>,
+    pub quick: Option<(AnyWindowHandle, Entity<QuickView>)>,
+    pub main: Option<(AnyWindowHandle, Entity<MainView>)>,
+    /// Frees the hidden main window after a while in the tray (see `release_main_later`).
+    pub release_task: Option<Task<()>>,
+    /// The texts of a released main window, put back when it is made again.
+    pub draft: Option<crate::main_view::Draft>,
+    /// Self-test: windows stay off screen and never take the focus.
+    pub offscreen: bool,
+    pub dark: bool,
+    save_history: Option<Task<()>>,
+}
+
+impl Global for Hub {}
+
+impl Hub {
+    pub fn new(store: Store, worker: Worker, tx: UnboundedSender<Msg>, signed_in: bool, offscreen: bool) -> Hub {
+        Hub {
+            settings: Settings::load(&store),
+            history: History::load(&store),
+            store,
+            worker,
+            tx,
+            info: Info::default(),
+            signed_in,
+            signing_in: false,
+            attempt: 0,
+            next_id: 0,
+            requests: Vec::new(),
+            after_sign_in: None,
+            quick: None,
+            main: None,
+            release_task: None,
+            draft: None,
+            offscreen,
+            dark: false,
+            save_history: None,
+        }
+    }
+
+    pub fn next_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    pub fn new_request(&mut self, owner: Owner) -> u64 {
+        let id = self.next_id();
+        self.requests.retain(|(o, _)| *o != owner);
+        self.requests.push((owner, id));
+        id
+    }
+
+    pub fn cancel_request(&mut self, owner: Owner) {
+        self.requests.retain(|(o, _)| *o != owner);
+    }
+
+    fn take_owner(&mut self, id: u64) -> Option<Owner> {
+        let owner = self.requests.iter().find(|(_, i)| *i == id).map(|(o, _)| *o);
+        self.requests.retain(|(_, i)| *i != id);
+        owner
+    }
+
+    pub fn translate_job(&self, id: u64, text: String, choice: String) -> Job {
+        let s = &self.settings;
+        Job::Translate { id, text, choice, source: s.source.clone(), pair: (s.main.clone(), s.second.clone()), formality: s.formality.clone() }
+    }
+
+    pub fn write_job(&self, id: u64, mode: WriteMode, text: String) -> Job {
+        let s = &self.settings;
+        Job::Write { id, mode, text, lang: s.write_lang.clone(), style: s.write_style.clone(), tone: s.write_tone.clone() }
+    }
+
+    pub fn save_settings(&self) {
+        self.settings.save(&self.store);
+    }
+
+    /// The target languages the account offers, in DeepL Rust's order.
+    pub fn targets(&self) -> Vec<String> {
+        let server = &self.info.targets;
+        let supported = |code: &str| server.is_empty() || server.iter().any(|s| s.eq_ignore_ascii_case(code));
+        let mut codes: Vec<String> = lang::LANGUAGES.iter().map(|(c, _)| c.to_string()).filter(|c| supported(c)).collect();
+        for code in server {
+            if !codes.iter().any(|c| c.eq_ignore_ascii_case(code)) {
+                codes.push(code.clone());
+            }
+        }
+        codes
+    }
+
+    pub fn auto_label(&self) -> String {
+        format!("Авто: {} ⇄ {}", short(&self.settings.main), short(&self.settings.second))
+    }
+
+    pub fn style_label(&self) -> Option<&'static str> {
+        STYLES.iter().find(|(c, _)| *c == self.settings.write_style).map(|(_, n)| *n)
+    }
+
+    pub fn tone_label(&self) -> Option<&'static str> {
+        TONES.iter().find(|(c, _)| *c == self.settings.write_tone).map(|(_, n)| *n)
+    }
+
+    /// A language list as DeepL groups it: suggested languages first, then all.
+    /// `current` is the list's chosen code; `auto` renames the Auto row (the mini window shows
+    /// the language Auto picked).
+    pub fn lang_groups(&self, kind: ListKind, auto: Option<String>) -> Vec<SearchableGroup<Lang>> {
+        let s = &self.settings;
+        let row = |code: &str, name: String| Lang { code: code.to_string().into(), name: name.into() };
+        let usual: Vec<String> = [s.main.clone(), s.second.clone()].into_iter().chain(s.recent.clone()).collect();
+        let mut seen: Vec<String> = Vec::new();
+        let mut suggest = |codes: Vec<String>| -> Vec<Lang> {
+            let mut out = Vec::new();
+            for code in codes {
+                if !seen.contains(&code) {
+                    seen.push(code.clone());
+                    out.push(row(&code, lang::name(&code)));
+                }
+            }
+            out
+        };
+        let all_targets = || self.targets().into_iter().map(|c| row(&c, lang::name(&c))).collect::<Vec<_>>();
+        let (suggested, all): (Vec<Lang>, Vec<Lang>) = match kind {
+            ListKind::Target => {
+                let mut first = vec![row("auto", auto.unwrap_or_else(|| self.auto_label()))];
+                first.extend(suggest(usual));
+                (first, all_targets())
+            }
+            ListKind::FileTarget | ListKind::ImageTarget => (suggest(usual), all_targets()),
+            ListKind::Main | ListKind::Second => (Vec::new(), all_targets()),
+            ListKind::Source => {
+                let mut first = vec![row("auto", "Определить язык".into())];
+                first.extend(suggest(s.recent.iter().map(|c| lang::base(c)).collect()));
+                (first, lang::sources().into_iter().map(|(c, n)| row(&c, n)).collect())
+            }
+            ListKind::WriteLang => (
+                vec![row("auto", "Определить язык".into())],
+                lang::WRITE_LANGUAGES.iter().map(|c| row(c, lang::name(c))).collect(),
+            ),
+        };
+        let mut groups = Vec::new();
+        if !suggested.is_empty() {
+            groups.push(SearchableGroup::new("Предложенные языки").items(suggested));
+        }
+        groups.push(SearchableGroup::new("Все языки").items(all));
+        groups
+    }
+
+    pub fn current(&self, kind: ListKind) -> String {
+        let s = &self.settings;
+        match kind {
+            ListKind::Source => s.source.clone(),
+            ListKind::Target => s.target.clone(),
+            ListKind::WriteLang => s.write_lang.clone(),
+            ListKind::Main => s.main.clone(),
+            ListKind::Second => s.second.clone(),
+            ListKind::FileTarget | ListKind::ImageTarget => s.recent.first().cloned().unwrap_or_else(|| s.main.clone()),
+        }
+    }
+
+    pub fn copy(&self, text: &str) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        clip::write(std::ptr::null_mut(), text)
+    }
+}
+
+pub fn short(code: &str) -> String {
+    let name = lang::name(code);
+    name.split(" (").next().unwrap_or(&name).to_lowercase()
+}
+
+pub fn seconds(millis: u64) -> String {
+    format!("{:.2} с", millis as f64 / 1000.0).replace('.', ",")
+}
+
+pub fn hub(cx: &App) -> &Hub {
+    cx.global::<Hub>()
+}
+
+pub fn hub_mut(cx: &mut App) -> &mut Hub {
+    cx.global_mut::<Hub>()
+}
+
+/// Runs `f` on the mini window, if it exists. Never call it from inside the mini window's update.
+pub fn with_quick(cx: &mut App, f: impl FnOnce(&mut QuickView, &mut Window, &mut Context<QuickView>)) {
+    let Some((handle, view)) = hub(cx).quick.clone() else { return };
+    let _ = handle.update(cx, |_, window, cx| view.update(cx, |v, cx| f(v, window, cx)));
+}
+
+/// Runs `f` on the main window, if it exists. Never call it from inside the main window's update.
+pub fn with_main(cx: &mut App, f: impl FnOnce(&mut MainView, &mut Window, &mut Context<MainView>)) {
+    let Some((handle, view)) = hub(cx).main.clone() else { return };
+    let _ = handle.update(cx, |_, window, cx| view.update(cx, |v, cx| f(v, window, cx)));
+}
+
+/// Runs Win32 calls that make Windows message a window at once (moving, showing, hiding,
+/// activating). They must run outside GPUI's own update: inside it GPUI cannot take in the news
+/// those messages carry, and the window keeps drawing at its old size or misses its activation.
+pub fn later(cx: &App, f: impl FnOnce() + 'static) {
+    cx.spawn(async move |_: &mut AsyncApp| f()).detach();
+}
+
+pub fn send(job: Job, cx: &App) {
+    hub(cx).worker.send(job);
+}
+
+/// The proxy password, encrypted with DPAPI like the sign-in.
+pub const PROXY_SECRET: &str = "proxy.bin";
+
+pub fn push_hook_config(cx: &App) {
+    let s = &hub(cx).settings;
+    hook::GESTURE_ON.store(s.gesture, std::sync::atomic::Ordering::SeqCst);
+    hook::configure(hook::Config {
+        inject_copy: s.inject_copy,
+        blocked_apps: s.blocked_apps.clone(),
+        write_hotkey: s.write_hotkey,
+        screen_hotkey: s.screen_hotkey,
+        replace_hotkey: s.replace_hotkey,
+    });
+    deepl_rust_core::sys::ocr::set_languages(&s.ocr_langs);
+    let password = if s.proxy_user.is_empty() { Vec::new() } else { hub(cx).store.read_secret(PROXY_SECRET).unwrap_or_default() };
+    deepl_rust_core::net::http::set_proxy(&s.proxy, &s.proxy_user, &String::from_utf8_lossy(&password));
+    hook::set_tooltip(if !hub(cx).signed_in {
+        "DeepL Rust: войдите в DeepL"
+    } else if !s.gesture {
+        "DeepL Rust: Ctrl+C+C выключен"
+    } else {
+        "DeepL Rust: Ctrl+C+C переводит"
+    });
+}
+
+pub fn apply_theme(cx: &mut App) {
+    let (theme, size) = {
+        let s = &hub(cx).settings;
+        (s.theme.clone(), s.font_size)
+    };
+    let dark = match theme.as_str() {
+        "dark" => true,
+        "light" => false,
+        _ => win::system_dark(),
+    };
+    hub_mut(cx).dark = dark;
+    crate::theme::apply(dark, if size >= 18 { 15. } else if size <= 14 { 13. } else { 14. }, cx);
+    cx.refresh_windows();
+}
+
+/// Remembers a translation or a rewrite; the file is written a moment later.
+pub fn remember(kind: &str, source: &str, result: &str, from: &str, to: &str, cx: &mut App) {
+    let h = hub(cx);
+    if !h.settings.history || source.trim().is_empty() || result.trim().is_empty() {
+        return;
+    }
+    let limit = h.settings.history_limit;
+    hub_mut(cx).history.add(
+        Entry {
+            id: 0,
+            time: deepl_rust_core::util::now(),
+            kind: kind.into(),
+            source: source.into(),
+            result: result.into(),
+            from: from.into(),
+            to: to.into(),
+            starred: false,
+        },
+        limit,
+    );
+    history_changed(cx);
+}
+
+pub fn history_changed(cx: &mut App) {
+    let task = cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+        cx.update(flush_history);
+    });
+    hub_mut(cx).save_history = Some(task);
+    cx.defer(|cx| with_main(cx, |v, _, cx| v.history_changed(cx)));
+}
+
+pub fn flush_history(cx: &mut App) {
+    let h = hub_mut(cx);
+    let store = h.store.clone();
+    h.history.save(&store);
+}
+
+/// A short message in whichever window is on screen.
+pub fn toast(text: &str, cx: &mut App) {
+    let text = text.to_string();
+    cx.defer(move |cx| {
+        with_quick(cx, |v, _, cx| v.toast(&text, cx));
+        with_main(cx, |v, _, cx| v.toast(&text, cx));
+    });
+}
+
+pub fn start_sign_in(cx: &mut App) {
+    let h = hub_mut(cx);
+    if h.signing_in {
+        h.signing_in = false;
+        h.worker.cancelled.store(h.attempt, std::sync::atomic::Ordering::SeqCst);
+    } else {
+        h.attempt += 1;
+        h.signing_in = true;
+        let attempt = h.attempt;
+        h.worker.send(Job::SignIn { attempt });
+        toast("Открываю браузер для входа в DeepL", cx);
+    }
+    account_changed(cx);
+}
+
+pub fn account_changed(cx: &mut App) {
+    push_hook_config(cx);
+    cx.defer(|cx| {
+        with_quick(cx, |v, window, cx| v.account_changed(window, cx));
+        with_main(cx, |v, window, cx| v.account_changed(window, cx));
+    });
+}
+
+/// Runs `f` on the main window, making the window first if it does not exist yet. The main
+/// window is made on first use, not at start: a start in the tray needs only the mini window.
+pub fn show_main(cx: &mut App, f: impl FnOnce(&mut MainView, &mut Window, &mut Context<MainView>) + 'static) {
+    hub_mut(cx).release_task = None;
+    if hub(cx).main.is_none() {
+        let started = std::time::Instant::now();
+        if let Err(e) = crate::create_main(cx) {
+            hub(cx).store.log(&format!("main window not made: {e}"));
+            return;
+        }
+        hub(cx).store.log(&format!("main window made in {} ms", started.elapsed().as_millis()));
+    }
+    with_main(cx, f);
+}
+
+/// How long a hidden main window is kept ready before its memory is given back.
+const RELEASE_AFTER: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// After the main window goes to the tray: a reopen within a few minutes is instant; after that
+/// the window is closed for real and Windows gets its memory (GPU surfaces, text layouts) back.
+pub fn release_main_later(cx: &mut App) {
+    if hub(cx).offscreen {
+        return;
+    }
+    let task = cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(RELEASE_AFTER).await;
+        cx.update(release_main_now);
+    });
+    hub_mut(cx).release_task = Some(task);
+}
+
+/// Closes the hidden main window for real, unless it is in view or still working.
+pub fn release_main_now(cx: &mut App) {
+    let Some((handle, view)) = hub(cx).main.clone() else { return };
+    if view.read(cx).is_shown() || view.read(cx).is_working() {
+        return;
+    }
+    let draft = view.update(cx, |v, cx| {
+        v.remember_size(cx);
+        v.draft(cx)
+    });
+    hub(cx).save_settings();
+    let h = hub_mut(cx);
+    h.draft = Some(draft);
+    h.main = None;
+    let _ = handle.update(cx, |_, window, _| window.remove_window());
+    hub(cx).store.log("main window released");
+    later(cx, deepl_rust_core::util::trim_memory);
+}
+
+pub fn open_main(page: usize, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.open(page, window, cx)));
+}
+
+pub fn open_settings(section: usize, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.open_settings(section, window, cx)));
+}
+
+pub fn open_translator_with(source: String, result: Option<String>, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.translate_text(source, result, window, cx)));
+}
+
+pub fn open_write_with(source: String, result: Option<String>, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.write_text(source, result, window, cx)));
+}
+
+pub fn translate_clipboard(cx: &mut App) {
+    let text = clip::read_now().filter(|t| !t.trim().is_empty());
+    let gesture = Gesture { trigger: Trigger::Gesture, text, private: clip::is_private(), source_window: 0, anchor: win::cursor(), millis_to_text: 0, injected: false };
+    cx.defer(move |cx| with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx)));
+}
+
+/// The owner draws a frame on screen; the text inside it is read and translated.
+pub fn screen_capture(cx: &mut App) {
+    if !hub(cx).signed_in {
+        toast("Сначала войдите в аккаунт DeepL", cx);
+        open_settings(5, cx);
+        return;
+    }
+    cx.defer(|cx| {
+        with_quick(cx, |v, _, cx| v.hide(cx));
+        with_main(cx, |v, _, cx| v.hide_for_capture(cx));
+    });
+    let tx = hub(cx).tx.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        // The windows must be gone from the screen before the screen is frozen.
+        cx.background_executor().timer(Duration::from_millis(150)).await;
+        let shot = cx.background_executor().spawn(async { capture::pick_area() }).await;
+        cx.update(|cx| with_main(cx, |v, _, cx| v.restore_after_capture(cx)));
+        let Some(shot) = shot else { return };
+        let anchor = (shot.rect.left, shot.rect.bottom);
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let result = ocr::recognize(&shot.bgra, shot.width, shot.height);
+            let _ = tx.unbounded_send(Msg::Recognised { result, anchor, millis: started.elapsed().as_millis() as u64 });
+        });
+    })
+    .detach();
+}
+
+pub fn quit(cx: &mut App) {
+    flush_history(cx);
+    with_main(cx, |v, _, cx| v.remember_size(cx));
+    hub(cx).save_settings();
+    hub(cx).store.log("quit");
+    hook::stop();
+    cx.quit();
+}
+
+/// Everything the other threads report ends up here.
+pub fn dispatch(msg: Msg, cx: &mut App) {
+    match msg {
+        Msg::Sys(event) => on_sys(event, cx),
+        Msg::Net(event) => on_net(event, cx),
+        Msg::Recognised { result, anchor, millis } => match result {
+            Ok(text) if !text.trim().is_empty() => {
+                hub(cx).store.log(&format!("screen text recognised in {millis} ms"));
+                let gesture = Gesture { trigger: Trigger::Gesture, text: Some(text), private: false, source_window: 0, anchor, millis_to_text: millis, injected: false };
+                with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx));
+            }
+            Ok(_) => toast("Текст не распознан. Пожалуйста, повторите попытку.", cx),
+            Err(e) => {
+                hub(cx).store.log(&format!("screen recognition failed: {e}"));
+                toast(&format!("Ошибка при обработке: {e}"), cx);
+            }
+        },
+    }
+}
+
+fn on_sys(event: SysEvent, cx: &mut App) {
+    match event {
+        SysEvent::FirstPress => {
+            if hub(cx).signed_in {
+                send(Job::Warm, cx);
+            }
+        }
+        SysEvent::Gesture(gesture) => with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx)),
+        SysEvent::ScreenShortcut => screen_capture(cx),
+        SysEvent::HotkeyTaken(label) => {
+            hub(cx).store.log(&format!("shortcut {label} is taken by another program"));
+            toast(&format!("Сочетание {label} уже занято другой программой"), cx);
+        }
+        SysEvent::Tray(command) => match command {
+            TrayCommand::Open => show_main(cx, |v, window, cx| v.open(v.page, window, cx)),
+            TrayCommand::TranslateClipboard => translate_clipboard(cx),
+            TrayCommand::ScreenCapture => screen_capture(cx),
+            TrayCommand::ToggleGesture => {
+                let h = hub_mut(cx);
+                h.settings.gesture = !h.settings.gesture;
+                h.save_settings();
+                push_hook_config(cx);
+                cx.refresh_windows();
+            }
+            TrayCommand::Settings => open_settings(0, cx),
+            TrayCommand::Quit => quit(cx),
+        },
+    }
+}
+
+fn on_net(event: Event, cx: &mut App) {
+    match event {
+        Event::Connected(info) => {
+            hub_mut(cx).info = info;
+            account_changed(cx);
+        }
+        Event::ConnectFailed { message, need_sign_in } => {
+            if need_sign_in {
+                hub_mut(cx).signed_in = false;
+                account_changed(cx);
+            }
+            hub(cx).store.log(&format!("connect failed: {message}"));
+        }
+        Event::SignedIn => {
+            let pending = {
+                let h = hub_mut(cx);
+                h.signed_in = true;
+                h.signing_in = false;
+                h.after_sign_in.take()
+            };
+            account_changed(cx);
+            toast("Вход выполнен", cx);
+            match pending {
+                Some(Owner::Quick) => with_quick(cx, |v, window, cx| {
+                    v.run(window, cx);
+                    v.bring_back(cx);
+                }),
+                Some(Owner::Main) => with_main(cx, |v, window, cx| v.translate(true, window, cx)),
+                Some(Owner::Write) => with_main(cx, |v, window, cx| v.write_run(window, cx)),
+                None => {}
+            }
+        }
+        Event::SignInFailed { attempt, message } => {
+            let current = {
+                let h = hub_mut(cx);
+                let current = h.signing_in && h.attempt == attempt;
+                if current {
+                    h.signing_in = false;
+                }
+                current
+            };
+            if current {
+                account_changed(cx);
+                toast(&message, cx);
+            }
+        }
+        Event::SignedOut => {
+            let h = hub_mut(cx);
+            h.signed_in = false;
+            h.info = Info::default();
+            account_changed(cx);
+            toast("Вы вышли из аккаунта DeepL", cx);
+        }
+        Event::Translated { id, text, detected, target, millis, ignored } => {
+            let owner = hub_mut(cx).take_owner(id);
+            let formality_lost = ignored.iter().any(|p| p == "formality") && hub(cx).settings.formality != "default";
+            match owner {
+                Some(Owner::Quick) => with_quick(cx, |v, window, cx| v.translated(text, detected, target, window, cx)),
+                Some(Owner::Main) => with_main(cx, |v, window, cx| v.translated(text, detected, target, millis, formality_lost, window, cx)),
+                _ => {}
+            }
+        }
+        Event::Written { id, text, detected, millis } => {
+            let owner = hub_mut(cx).take_owner(id);
+            match owner {
+                Some(Owner::Quick) => with_quick(cx, |v, window, cx| v.written(text, detected, window, cx)),
+                Some(Owner::Write) => with_main(cx, |v, window, cx| v.written(text, detected, millis, window, cx)),
+                _ => {}
+            }
+        }
+        Event::Failed { id, message, need_sign_in } => {
+            let owner = hub_mut(cx).take_owner(id);
+            if need_sign_in {
+                let h = hub_mut(cx);
+                h.signed_in = false;
+                h.after_sign_in = owner;
+                account_changed(cx);
+            }
+            match owner {
+                Some(Owner::Quick) => with_quick(cx, |v, window, cx| v.failed(&message, need_sign_in, window, cx)),
+                Some(owner) => with_main(cx, |v, window, cx| v.failed(owner, &message, need_sign_in, window, cx)),
+                None => {}
+            }
+        }
+        Event::Document { id, state } => with_main(cx, |v, window, cx| v.document(id, state, window, cx)),
+        Event::FileText { id, source, text } => with_main(cx, |v, _, cx| v.file_text(id, source, text, cx)),
+        Event::Superseded { id } => {
+            // Still the window's current request: the newer job that replaced it was another
+            // window's, so this window sends its text again instead of waiting forever.
+            let owner = hub_mut(cx).take_owner(id);
+            match owner {
+                Some(Owner::Quick) => with_quick(cx, |v, window, cx| v.run(window, cx)),
+                Some(Owner::Main) => with_main(cx, |v, window, cx| v.translate(true, window, cx)),
+                Some(Owner::Write) => with_main(cx, |v, window, cx| v.write_run(window, cx)),
+                None => {}
+            }
+        }
+    }
+}
+
+/// Files dropped on a window or picked in a dialog.
+pub fn files_given(files: Vec<PathBuf>, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.files_given(files, window, cx)));
+}

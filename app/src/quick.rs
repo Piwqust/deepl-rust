@@ -1,0 +1,796 @@
+//! The mini window after Ctrl+C+C, laid out as DeepL's MiniDeepLView with its two pages,
+//! QuickTranslateMiniDeepLPage and QuickWriteMiniDeepLPage.
+//!
+//! It is created once, off screen, and later only moved and shown with Win32 calls, so it
+//! appears within a frame and never flashes.
+
+use std::time::Duration;
+
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::searchable_list::{SearchableGroup, SearchableVec};
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex, Disableable};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use deepl_rust_core::deepl::WriteMode;
+use deepl_rust_core::diff;
+use deepl_rust_core::lang;
+use deepl_rust_core::sys::hook::{Gesture, Trigger};
+use deepl_rust_core::sys::window as win;
+use windows_sys::Win32::Foundation::HWND;
+
+use crate::hub::{self, hub, hub_mut, Lang, ListKind, Owner, STYLES, TONES};
+use crate::theme::pal;
+use crate::widgets::{answer_area, button, chip, icon_button, ico, problem, rise, tab, toast, TabType, Toast, Flip, Changes, arrive, EXIT, TOAST_FOR};
+
+gpui_kit::actions!(quick, [CopyResult, EditInApp, ReplaceSource, CloseQuick]);
+
+pub type LangDelegate = SearchableVec<SearchableGroup<Lang>>;
+pub type LangSelect = SelectState<LangDelegate>;
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-c", CopyResult, Some("Quick")),
+        KeyBinding::new("ctrl-e", EditInApp, Some("Quick")),
+        KeyBinding::new("ctrl-r", ReplaceSource, Some("Quick")),
+        KeyBinding::new("escape", CloseQuick, Some("Quick")),
+    ]);
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Status {
+    Idle,
+    Busy,
+    Done,
+    Problem { title: String, text: String, sign_in: bool, retry: bool },
+}
+
+pub struct QuickView {
+    focus: FocusHandle,
+    pub page: usize,
+    source: String,
+    result: String,
+    write_highlights: Vec<std::ops::Range<usize>>,
+    /// The language Auto translated into, for the dropdown's label.
+    auto_target: String,
+    status: Status,
+    detected: String,
+    source_window: isize,
+    anchor: (i32, i32),
+    result_box: Entity<TextareaState>,
+    target: Entity<LangSelect>,
+    style_open: bool,
+    style_pick: Option<usize>,
+    tone_pick: Option<usize>,
+    toast: Option<Toast>,
+    copied: bool,
+    copied_task: Option<Task<()>>,
+    answer_flip: Flip,
+    page_changes: Changes<usize>,
+    toast_task: Option<Task<()>>,
+    blur_task: Option<Task<()>>,
+    /// «Перевод при письме» is waiting: the translation goes straight into the source window.
+    replace_only: bool,
+    pub hwnd: isize,
+    _subscriptions: Vec<Subscription>,
+}
+
+pub fn lang_select(kind: ListKind, window: &mut Window, cx: &mut App) -> Entity<LangSelect> {
+    let groups = hub(cx).lang_groups(kind, None);
+    let current: SharedString = hub(cx).current(kind).into();
+    let delegate = SearchableVec::new(groups);
+    use gpui_kit::component::searchable_list::SearchableListDelegate;
+    let index = delegate.position(&current);
+    cx.new(|cx| SelectState::new(delegate, index, window, cx).searchable(true))
+}
+
+pub fn refresh_select(select: &Entity<LangSelect>, groups: Vec<SearchableGroup<Lang>>, current: String, window: &mut Window, cx: &mut App) {
+    let current: SharedString = current.into();
+    select.update(cx, |s, cx| {
+        s.set_items(SearchableVec::new(groups), window, cx);
+        s.set_selected_value(&current, window, cx);
+    });
+}
+
+impl QuickView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> QuickView {
+        let result_box = cx.new(|cx| TextareaState::new(window, cx));
+        let target = lang_select(ListKind::Target, window, cx);
+        let mut subscriptions = vec![cx.subscribe_in(&target, window, |this, _, event: &SelectEvent<LangDelegate>, window, cx| {
+            if let SelectEvent::Confirm(Some(code)) = event {
+                let code = code.to_string();
+                cx.defer_in(window, move |this, window, cx| this.set_target(&code, window, cx));
+            }
+            let _ = this;
+        })];
+        subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.lost_focus(cx);
+            }
+        }));
+        let s = &hub(cx).settings;
+        QuickView {
+            focus: cx.focus_handle(),
+            page: 0,
+            source: String::new(),
+            result: String::new(),
+            write_highlights: Vec::new(),
+            auto_target: String::new(),
+            status: Status::Idle,
+            detected: String::new(),
+            source_window: 0,
+            anchor: (0, 0),
+            result_box,
+            target,
+            style_open: false,
+            style_pick: STYLES.iter().position(|(c, _)| *c == s.write_style),
+            tone_pick: TONES.iter().position(|(c, _)| *c == s.write_tone),
+            toast: None,
+            copied: false,
+            copied_task: None,
+            answer_flip: Flip::default(),
+            page_changes: Changes::default(),
+            toast_task: None,
+            blur_task: None,
+            replace_only: false,
+            hwnd: win::hwnd_of(window).map(|h| h as isize).unwrap_or(0),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn hwnd(&self) -> HWND {
+        self.hwnd as HWND
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.hwnd != 0 && win::is_visible(self.hwnd())
+    }
+
+    // ------------------------------------------------------------ showing and hiding
+
+    /// After Ctrl+C+C or the rewrite shortcut. The window appears at once; the result follows.
+    pub fn on_gesture(&mut self, gesture: Gesture, window: &mut Window, cx: &mut Context<Self>) {
+        let page = if gesture.trigger == Trigger::Write { 1 } else { 0 };
+        let (opens_window, ignore_empty) = {
+            let s = &hub(cx).settings;
+            (s.gesture_opens == "window", s.ignore_empty)
+        };
+        hub(cx).store.log(&format!("{:?}: {} characters after {} ms; DeepL Rust copied: {}; private: {}", gesture.trigger,
+            gesture.text.as_ref().map(|t| t.chars().count()).unwrap_or(0), gesture.millis_to_text, gesture.injected, gesture.private));
+        // The window to paste into changes only with the content shown: a gesture that is ignored,
+        // or whose text goes to the main window, leaves «Заменить» pointing where it pointed.
+        let Some(text) = gesture.text else {
+            if ignore_empty && !gesture.private {
+                return;
+            }
+            self.source_window = gesture.source_window;
+            self.anchor = gesture.anchor;
+            self.style_open = false;
+            let message = if gesture.private {
+                "Программа, из которой вы копировали, пометила текст как личный (так делают менеджеры паролей). DeepL Rust его не читает."
+            } else {
+                "Выделите текст и повторите. Если программа не даёт копировать, откройте главное окно и вставьте текст туда."
+            };
+            self.source.clear();
+            self.result.clear();
+            self.page = 0;
+            hub_mut(cx).cancel_request(Owner::Quick);
+            self.status = Status::Problem { title: "Текст не скопирован".into(), text: message.into(), sign_in: false, retry: false };
+            self.present(window, cx);
+            return;
+        };
+        if opens_window {
+            if page == 1 {
+                hub::open_write_with(text, None, cx);
+            } else {
+                hub::open_translator_with(text, None, cx);
+            }
+            return;
+        }
+        self.source_window = gesture.source_window;
+        self.anchor = gesture.anchor;
+        self.style_open = false;
+        self.source = text;
+        self.result.clear();
+        self.write_highlights.clear();
+        self.page = page;
+        self.auto_target.clear();
+        self.refresh_target(window, cx);
+        // «Перевод при письме»: no window unless something goes wrong.
+        self.replace_only = gesture.trigger == Trigger::Replace && self.source_window != 0;
+        self.run(window, cx);
+        if !self.replace_only || self.status != Status::Busy {
+            self.replace_only = false;
+            self.present(window, cx);
+        }
+    }
+
+    /// Sends the text to DeepL for the open page.
+    pub fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.source.trim().is_empty() {
+            return;
+        }
+        if !hub(cx).signed_in {
+            hub_mut(cx).after_sign_in = Some(Owner::Quick);
+            self.status = Status::Problem {
+                title: "Войдите в аккаунт DeepL".into(),
+                text: "Вход откроется в браузере, пароль DeepL Rust не видит. Текст обработается сразу после входа.".into(),
+                sign_in: true,
+                retry: false,
+            };
+            cx.notify();
+            return;
+        }
+        let id = hub_mut(cx).new_request(Owner::Quick);
+        self.result.clear();
+        self.write_highlights.clear();
+        self.detected.clear();
+        self.status = Status::Busy;
+        let job = if self.page == 1 {
+            hub(cx).write_job(id, WriteMode::Rephrase, self.source.clone())
+        } else {
+            let choice = hub(cx).settings.target.clone();
+            hub(cx).translate_job(id, self.source.clone(), choice)
+        };
+        hub::send(job, cx);
+        self.result_box.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn present(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        if hub(cx).offscreen || self.hwnd == 0 {
+            return;
+        }
+        let scale = win::dpi_at(self.anchor) as f32 / 96.0;
+        let (width, height) = {
+            let s = &hub(cx).settings;
+            ((s.popup_width as f32 * scale) as i32, (s.popup_height as f32 * scale) as i32)
+        };
+        let area = win::work_area(self.anchor);
+        let (x, y) = win::place_near(self.anchor, (width, height), area, (8.0 * scale) as i32);
+        let hwnd = self.hwnd;
+        hub::later(cx, move || {
+            win::set_bounds(hwnd as HWND, x, y, width, height);
+            // Moving to another monitor may change the scale; set the bounds once more after it.
+            win::set_bounds(hwnd as HWND, x, y, width, height);
+            win::show_focused(hwnd as HWND, true);
+        });
+        self.focus.focus(window, cx);
+    }
+
+    /// Shows the window again where it was (after the sign-in in the browser).
+    pub fn bring_back(&mut self, cx: &mut Context<Self>) {
+        if !hub(cx).offscreen && self.is_shown() {
+            let hwnd = self.hwnd;
+            hub::later(cx, move || win::show_focused(hwnd as HWND, true));
+        }
+    }
+
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        self.style_open = false;
+        if hub(cx).offscreen || !self.is_shown() {
+            return;
+        }
+        // DeepL keeps the size the owner gave the window.
+        let rect = win::bounds(self.hwnd());
+        let scale = win::dpi(self.hwnd()) as f32 / 96.0;
+        {
+            let s = &mut hub_mut(cx).settings;
+            s.popup_width = ((rect.right - rect.left) as f32 / scale).round().max(520.0) as u32;
+            s.popup_height = ((rect.bottom - rect.top) as f32 / scale).round().max(320.0) as u32;
+        }
+        hub(cx).save_settings();
+        let hwnd = self.hwnd;
+        hub::later(cx, move || win::hide(hwnd as HWND));
+    }
+
+    fn lost_focus(&mut self, cx: &mut Context<Self>) {
+        if !hub(cx).settings.popup_hides_on_blur || hub(cx).signing_in || hub(cx).offscreen {
+            return;
+        }
+        // A click inside may briefly bounce the focus; look once more a moment later.
+        self.blur_task = Some(cx.spawn(async move |this: WeakEntity<QuickView>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(60)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.is_shown() && win::foreground() != this.hwnd() {
+                    this.hide(cx);
+                }
+            });
+        }));
+    }
+
+    // ------------------------------------------------------------ answers
+
+    pub fn translated(&mut self, text: String, detected: Option<String>, target: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.auto_target = target.clone();
+        self.result = text.clone();
+        self.status = Status::Done;
+        self.result_box.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
+        self.refresh_target(window, cx);
+        let from = detected.unwrap_or_default();
+        hub::remember("translate", &self.source.clone(), &text, &from, &target, cx);
+        cx.notify();
+        if std::mem::take(&mut self.replace_only) {
+            if hub(cx).copy(&text) {
+                let target = self.source_window;
+                std::thread::spawn(move || win::paste_into(target as HWND));
+                hub(cx).store.log("translation replaced the selection");
+            } else {
+                self.toast("Буфер обмена занят, попробуйте ещё раз", cx);
+                self.present(window, cx);
+            }
+        }
+    }
+
+    pub fn written(&mut self, text: String, detected: Option<String>, _: &mut Window, cx: &mut Context<Self>) {
+        self.write_highlights = diff::changed_ranges(&self.source, &text);
+        self.result = text.clone();
+        self.status = Status::Done;
+        self.detected = detected.as_deref().map(|c| format!("Распознано: {}", lang::name(c))).unwrap_or_default();
+        let code = detected.unwrap_or_default();
+        hub::remember("rephrase", &self.source.clone(), &text, &code, &code, cx);
+        cx.notify();
+    }
+
+    pub fn failed(&mut self, message: &str, need_sign_in: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let title = if need_sign_in {
+            "Вы вышли из аккаунта DeepL"
+        } else if self.page == 1 {
+            "Мы не смогли улучшить ваш текст"
+        } else {
+            "Текст не удалось перевести"
+        };
+        self.status = Status::Problem { title: title.into(), text: message.into(), sign_in: need_sign_in, retry: true };
+        cx.notify();
+        if std::mem::take(&mut self.replace_only) {
+            self.present(window, cx);
+        }
+    }
+
+    pub fn account_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_target(window, cx);
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ actions
+
+    fn set_target(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let s = &mut hub_mut(cx).settings;
+            s.target = code.to_string();
+            s.note_recent(code);
+        }
+        hub(cx).save_settings();
+        self.auto_target.clear();
+        self.refresh_target(window, cx);
+        cx.defer(|cx| hub::with_main(cx, |v, window, cx| v.refresh_lists(window, cx)));
+        self.run(window, cx);
+        self.focus.focus(window, cx);
+    }
+
+    pub fn refresh_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let auto = (hub(cx).settings.target == "auto" && !self.auto_target.is_empty())
+            .then(|| format!("{} · авто", lang::name(&self.auto_target)));
+        let groups = hub(cx).lang_groups(ListKind::Target, auto);
+        let current = hub(cx).settings.target.clone();
+        refresh_select(&self.target, groups, current, window, cx);
+    }
+
+    fn choose_page(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if page == self.page {
+            return;
+        }
+        self.page = page;
+        self.style_open = false;
+        self.run(window, cx);
+    }
+
+    fn on_copy(&mut self, _: &CopyResult, _: &mut Window, cx: &mut Context<Self>) {
+        if self.status == Status::Done && hub(cx).copy(&self.result) {
+            self.toast("Скопировано", cx);
+            // The icon answers where the click was; Ctrl+C gets the same tick.
+            self.copied = true;
+            self.copied_task = Some(cx.spawn(async move |this: WeakEntity<QuickView>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(Duration::from_millis(1500)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.copied = false;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    fn on_close(&mut self, _: &CloseQuick, _: &mut Window, cx: &mut Context<Self>) {
+        if self.style_open {
+            self.style_open = false;
+            cx.notify();
+        } else {
+            self.hide(cx);
+        }
+    }
+
+    fn on_replace(&mut self, _: &ReplaceSource, _: &mut Window, cx: &mut Context<Self>) {
+        if self.status != Status::Done || self.result.is_empty() {
+            return;
+        }
+        if self.source_window == 0 {
+            self.toast("Исходный текст нельзя редактировать, поэтому его невозможно заменить", cx);
+            return;
+        }
+        if !hub(cx).copy(&self.result) {
+            self.toast("Буфер обмена занят, попробуйте ещё раз", cx);
+            return;
+        }
+        self.hide(cx);
+        let target = self.source_window;
+        std::thread::spawn(move || win::paste_into(target as HWND));
+        hub(cx).store.log("result pasted back");
+    }
+
+    fn on_edit(&mut self, _: &EditInApp, _: &mut Window, cx: &mut Context<Self>) {
+        let source = self.source.clone();
+        let result = (self.status == Status::Done && !self.result.is_empty()).then(|| self.result.clone());
+        self.hide(cx);
+        if self.page == 1 {
+            hub::open_write_with(source, result, cx);
+        } else {
+            hub::open_translator_with(source, result, cx);
+        }
+    }
+
+    fn apply_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let s = &mut hub_mut(cx).settings;
+            s.write_style = self.style_pick.and_then(|i| STYLES.get(i)).map(|(c, _)| c.to_string()).unwrap_or_else(|| "default".into());
+            s.write_tone = self.tone_pick.and_then(|i| TONES.get(i)).map(|(c, _)| c.to_string()).unwrap_or_else(|| "default".into());
+        }
+        hub(cx).save_settings();
+        self.style_open = false;
+        cx.defer(|cx| hub::with_main(cx, |v, window, cx| v.refresh_lists(window, cx)));
+        self.run(window, cx);
+    }
+
+    pub fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
+        let n = self.toast.as_ref().map(|t| t.n + 1).unwrap_or(0);
+        self.toast = Some(Toast { text: text.to_string().into(), n, leaving: false });
+        self.toast_task = Some(cx.spawn(async move |this: WeakEntity<QuickView>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(TOAST_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(t) = this.toast.as_mut() {
+                    t.leaving = true;
+                }
+                cx.notify();
+            });
+            cx.background_executor().timer(EXIT).await;
+            let _ = this.update(cx, |this, cx| {
+                this.toast = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ self-test
+
+    pub fn test_show(&mut self, page: usize, source: &str, result: Option<&str>, style_open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        self.source = source.to_string();
+        self.source_window = 1;
+        self.style_open = style_open;
+        match result {
+            Some(text) => {
+                self.result = text.to_string();
+                self.status = Status::Done;
+                if page == 0 {
+                    self.write_highlights.clear();
+                    self.auto_target = "RU".into();
+                    self.result_box.update(cx, |s, cx| s.set_value(text.to_string(), window, cx));
+                    self.refresh_target(window, cx);
+                } else {
+                    self.write_highlights = diff::changed_ranges(&self.source, text);
+                    self.detected = "Распознано: английский".into();
+                }
+            }
+            None => {
+                self.write_highlights.clear();
+                self.status = Status::Busy;
+            }
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ drawing
+    //
+    // DeepL's MiniDeepLView value for value: margins 12, the tab pill with a 1 px Border.Default
+    // frame, radius 8 and padding 2; the translation box with radius 6 and 8,8,4,8 padding; Basic
+    // «Скопировать» and «Редактировать», Primary «Заменить».
+
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let write_ok = { let h = hub(cx); !h.signed_in || h.info.write || h.info.targets.is_empty() };
+        let tabs = [("Переводчик", "translate"), ("Write", "write")].into_iter().enumerate().map(|(i, (label, icon))| {
+            let t = tab(ElementId::NamedInteger("quick-tab".into(), i as u64), label, icon, self.page == i, 36., TabType::Ui, p);
+            let t = if i == 1 && !write_ok {
+                t.opacity(0.4).tooltip(|window, cx| Tooltip::new("DeepL Write недоступен для этого аккаунта").build(window, cx))
+            } else {
+                t.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.choose_page(i, window, cx)))
+            };
+            div().p(px(2.)).child(t)
+        });
+        h_flex()
+            .w_full()
+            .p(px(12.))
+            .items_center()
+            .child(h_flex().flex_none().p(px(2.)).rounded(px(8.)).border_1().border_color(p.border).children(tabs))
+            // The empty part of the header moves the window, as DeepL's does.
+            .child(div().id("quick-drag").flex_1().h(px(40.)).on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()))
+            .child(icon_button("quick-settings", "settings", "Настройки").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.hide(cx);
+                hub::open_settings(0, cx);
+            })))
+            .child(div().w(px(16.)))
+            .child(
+                icon_button("quick-close", "close", "Закрыть")
+                    .tooltip_with_action("Закрыть", &CloseQuick, Some("Quick"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.hide(cx))),
+            )
+    }
+
+    fn problem_box(&self, title: &str, text: &str, sign_in: bool, retry: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        // Red only for a real failure; "sign in" is a step, not a fault.
+        problem(title, text, p, retry && !sign_in).child(
+            h_flex()
+                .gap(px(8.))
+                .pt(px(8.))
+                .when(sign_in, |this| {
+                    this.child(button("quick-sign-in", "Войти").primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                        hub_mut(cx).after_sign_in = Some(Owner::Quick);
+                        hub::start_sign_in(cx);
+                    })))
+                })
+                .when(!sign_in && retry, |this| {
+                    this.child(button("quick-retry", "Попробовать ещё раз").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run(window, cx))))
+                })
+                .when(!sign_in, |this| {
+                    this.child(button("quick-open", "Открыть приложение").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_edit(&EditInApp, window, cx))))
+                }),
+        )
+        .with_animation("quick-problem", Animation::new(crate::widgets::ENTER).with_easing(crate::widgets::ease_enter), |el, d| el.opacity(d))
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ready = self.status == Status::Done && !self.result.is_empty();
+        let can_replace = ready && self.source_window != 0;
+        h_flex()
+            .w_full()
+            .pt(px(12.))
+            .child(
+                button("quick-copy", "Скопировать")
+                    .icon(ico(if self.copied { "check" } else { "copy" }))
+                    .disabled(!ready)
+                    .tooltip_with_action("Скопировать результат", &CopyResult, Some("Quick"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_copy(&CopyResult, window, cx))),
+            )
+            .child(div().w(px(12.)))
+            .child(
+                button("quick-edit", "Редактировать в DeepL Rust")
+                    .icon(ico("app-edit"))
+                    .disabled(self.source.is_empty())
+                    .tooltip_with_action("Редактировать текст в главном окне", &EditInApp, Some("Quick"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_edit(&EditInApp, window, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                button("quick-replace", "Заменить")
+                    .primary()
+                    .icon(ico("replace"))
+                    .disabled(!can_replace)
+                    .tooltip_with_action(
+                        if self.source_window != 0 { "Заменить исходный текст" } else { "Исходный текст нельзя редактировать, поэтому его невозможно заменить." },
+                        &ReplaceSource,
+                        Some("Quick"),
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_replace(&ReplaceSource, window, cx))),
+            )
+    }
+
+    /// QuickTranslate.Translation.Background in a 1 px Border.Default frame, radius 6; the answer
+    /// fades to 0.2 under DeepL's ring while a new one is on its way.
+    fn result_box(&self, content: AnyElement, cx: &App) -> impl IntoElement {
+        let p = pal(cx);
+        let busy = self.status == Status::Busy;
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .overflow_hidden()
+            .child(answer_area(content, busy, &self.answer_flip, p))
+    }
+
+    fn translator(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        // DeepL's DropdownControl: 40 high, the language list with «Найти язык».
+        let top = h_flex().pb(px(12.)).child(
+            Select::new(&self.target)
+                .w(px(260.))
+                .h(px(40.))
+                .menu_width(px(300.))
+                .menu_max_h(px(230.))
+                .search_placeholder("Найти язык")
+                .highlight_matches(true),
+        );
+        if let Status::Problem { title, text, sign_in, retry } = &self.status {
+            return v_flex().size_full().min_h_0().child(top).child(self.problem_box(title, text, *sign_in, *retry, cx)).into_any_element();
+        }
+        let shown = div()
+            .size_full()
+            .pr(px(4.))
+            .child(Textarea::new(&self.result_box).appearance(false).readonly(true).h_full().text_size(px(16.)).line_height(px(24.)))
+            .into_any_element();
+        v_flex().size_full().min_h_0().child(top).child(self.result_box(shown, cx)).child(self.footer(cx)).into_any_element()
+    }
+
+    fn write_result(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        let highlight = HighlightStyle { color: Some(p.change), background_color: Some(p.change_soft), ..Default::default() };
+        let runs: Vec<_> = self.write_highlights.iter().cloned().map(|r| (r, highlight)).collect();
+        div()
+            .id("quick-write-text")
+            .size_full()
+            .overflow_y_scroll()
+            .pt(px(8.))
+            .pr(px(4.))
+            .pb(px(8.))
+            .pl(px(8.))
+            .text_size(px(16.))
+            .line_height(px(24.))
+            .text_color(p.text)
+            .child(StyledText::new(self.result.clone()).with_highlights(runs))
+            .into_any_element()
+    }
+
+    fn style_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        let styles = STYLES.iter().enumerate().map(|(i, (_, name))| {
+            chip(ElementId::NamedInteger("style".into(), i as u64), name, self.style_pick == Some(i), p).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.style_pick = if this.style_pick == Some(i) { None } else { Some(i) };
+                this.tone_pick = None;
+                cx.notify();
+            }))
+        });
+        let tones = TONES.iter().enumerate().map(|(i, (_, name))| {
+            chip(ElementId::NamedInteger("tone".into(), i as u64), name, self.tone_pick == Some(i), p).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.tone_pick = if this.tone_pick == Some(i) { None } else { Some(i) };
+                this.style_pick = None;
+                cx.notify();
+            }))
+        });
+        let title = |text: &str| div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(text.to_string());
+        let picked = self.style_pick.is_some() || self.tone_pick.is_some();
+        // Fits whole into the smallest mini window (520×320): both rows of chips and the buttons.
+        v_flex()
+            .size_full()
+            .px(px(12.))
+            .pt(px(10.))
+            .pb(px(8.))
+            .child(
+                v_flex()
+                    .id("quick-style-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(title("Задайте стиль текста"))
+                    .child(h_flex().flex_wrap().gap(px(6.)).pt(px(6.)).pb(px(8.)).children(styles))
+                    .child(title("Задайте тон текста"))
+                    .child(h_flex().flex_wrap().gap(px(6.)).pt(px(6.)).children(tones)),
+            )
+            .child(
+                h_flex()
+                    .pt(px(6.))
+                    .child(button("style-reset", "Сбросить").ghost().h(px(32.)).disabled(!picked).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.style_pick = None;
+                        this.tone_pick = None;
+                        cx.notify();
+                    })))
+                    .child(div().flex_1())
+                    .child(button("style-apply", "Применить").primary().h(px(32.)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.apply_style(window, cx)))),
+            )
+            .into_any_element()
+    }
+
+    fn writer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let style_label = {
+            let h = hub(cx);
+            h.style_label().or(h.tone_label()).map(|s| format!("Стиль: {s}")).unwrap_or_else(|| "Стиль".into())
+        };
+        let style_ok = { let l = hub(cx).settings.write_lang.clone(); l == "auto" || deepl_rust_core::lang::STYLE_LANGUAGES.contains(&l.as_str()) };
+        if let Status::Problem { title, text, sign_in, retry } = &self.status {
+            return v_flex().size_full().min_h_0().child(self.problem_box(title, text, *sign_in, *retry, cx)).into_any_element();
+        }
+        let open = self.style_open;
+        let style_button = h_flex()
+            .id("quick-style")
+            .h(px(36.))
+            .px(px(12.))
+            .gap(px(6.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(if open { p.accent } else { gpui_kit::transparent_black() })
+            .when(open, |this| this.bg(p.active).text_color(p.active_text))
+            .when(!open, |this| this.text_color(p.text).hover(|s| s.bg(p.ghost_hover)).active(|s| s.bg(p.ghost_pressed)))
+            .text_size(px(14.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(style_label)
+            .child(ico(if open { "chevron-up" } else { "chevron" }).size(px(16.)))
+            .tooltip(|window, cx| Tooltip::new("Выберите стиль или тон текста").build(window, cx))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.style_open = !this.style_open;
+                if this.style_open {
+                    // The main window may have changed the style since; start from what is saved.
+                    let s = &hub(cx).settings;
+                    this.style_pick = STYLES.iter().position(|(c, _)| *c == s.write_style);
+                    this.tone_pick = TONES.iter().position(|(c, _)| *c == s.write_tone);
+                }
+                cx.notify();
+            }));
+        // The style panel drops from its button above: a short fade with a few pixels of travel.
+        let content = if open { rise(div().size_full().child(self.style_panel(cx)), "style-panel", -4.).into_any_element() } else { self.write_result(cx) };
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .child(
+                h_flex()
+                    .h(px(36.))
+                    .mb(px(12.))
+                    .child(div().flex_1().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.muted).child(self.detected.clone()))
+                    .when(style_ok, |this| this.child(style_button)),
+            )
+            .child(self.result_box(content, cx))
+            .when(!open, |this| this.child(self.footer(cx)))
+            .into_any_element()
+    }
+}
+
+impl Focusable for QuickView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for QuickView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let page: AnyElement = if self.page == 1 { self.writer(cx).into_any_element() } else { self.translator(cx).into_any_element() };
+        v_flex()
+            .id("quick")
+            .key_context("Quick")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_close))
+            .on_action(cx.listener(Self::on_replace))
+            .on_action(cx.listener(Self::on_edit))
+            // A file dropped on the mini window is translated in the main window.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.hide(cx);
+                hub::files_given(paths.paths().to_vec(), cx);
+            }))
+            .relative()
+            .size_full()
+            .bg(p.window)
+            .text_color(p.text)
+            .border_1()
+            .border_color(p.line)
+            .child(self.header(cx))
+            .child(v_flex().flex_1().min_h_0().min_w_0().w_full().px(px(12.)).pb(px(12.)).child(arrive(page, &self.page_changes, self.page, "quick-page", 4.)))
+            .child(toast(self.toast.as_ref(), p))
+    }
+}
