@@ -1,0 +1,14 @@
+# Build output
+/target/
+/dist/
+
+# Local test runs
+selftest-data*/
+*.log
+
+# Editors and OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

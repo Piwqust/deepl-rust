@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p deepl-rust
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/deepl-rust.exe dist/
+          Copy-Item LICENSE, NOTICE.md dist/
+          Compress-Archive -Path dist/* -DestinationPath deepl-rust-${{ github.ref_name }}-windows-x64.zip
+          (Get-FileHash target/release/deepl-rust.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii deepl-rust.exe.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/deepl-rust.exe
+            deepl-rust.exe.sha256
+            deepl-rust-${{ github.ref_name }}-windows-x64.zip
+          generate_release_notes: true

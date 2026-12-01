@@ -1,0 +1,33 @@
+﻿[package]
+name = "deepl-rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "DeepL Rust: an unofficial, lightweight DeepL desktop client for Windows (Ctrl+C+C, Write, files, history)"
+
+[[bin]]
+name = "deepl-rust"
+path = "src/main.rs"
+
+[dependencies]
+deepl-rust-core = { path = "../core" }
+gpui-kit = "0.12"
+futures = "0.3"
+raw-window-handle = "0.6"
+serde_json = "1"
+
+[dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winresource = "0.1"

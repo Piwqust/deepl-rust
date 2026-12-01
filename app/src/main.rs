@@ -1,0 +1,301 @@
+//! DeepL Rust: a fast translator on Ctrl+C+C through the owner's own DeepL account. The windows are
+//! drawn with GPUI Kit (Zed's GPU interface and Longbridge's components); everything below them
+//! lives in deepl-rust-core.
+
+#![windows_subsystem = "windows"]
+
+// GPUI's derive macros name the crate `gpui`; the Kit answers to that name.
+extern crate gpui_kit as gpui;
+
+mod assets;
+mod hub;
+mod main_view;
+mod quick;
+mod selftest;
+mod theme;
+mod widgets;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use futures::StreamExt;
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+use serde_json::json;
+
+use deepl_rust_core::account::{Account, DEEPL_MCP_URL};
+use deepl_rust_core::settings::Settings;
+use deepl_rust_core::store::Store;
+use deepl_rust_core::sys::{hook, shell, window as win};
+use deepl_rust_core::{util, worker};
+
+use hub::{hub, hub_mut, Hub, Msg};
+use main_view::MainView;
+use quick::QuickView;
+
+/// The GPUI Kit release the windows are built with, for the About page and the self-test report.
+pub const KIT_VERSION: &str = "0.12";
+
+fn fail(store: &Store, message: &str) {
+    store.log(&format!("start failed: {message}"));
+    let text = util::wide(message);
+    let title = util::wide("DeepL Rust");
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(),
+            windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(index) = args.iter().position(|a| a == "--selftest") {
+        let dir = args.get(index + 1).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("deepl-rust-selftest"));
+        let data = selftest_data(&dir);
+        choose_renderer(&Settings::default());
+        run(Store::new(data), Mode::SelfTest(dir));
+        return;
+    }
+    if let Some(index) = args.iter().position(|a| a == "--bench") {
+        let dir = args.get(index + 1).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("deepl-rust-bench"));
+        let data = selftest_data(&dir);
+        choose_renderer(&Settings::default());
+        run(Store::new(data), Mode::Bench(dir));
+        return;
+    }
+    let background = args.iter().any(|a| a == "--background");
+    choose_renderer(&Settings::load(&Store::new(Store::default_dir())));
+    if !shell::single_instance() {
+        // Starting it again brings up the running copy.
+        hook::signal_running_instance();
+        return;
+    }
+    let dir = Store::default_dir();
+    Store::adopt_old_files(&dir);
+    shell::adopt_old_autostart();
+    let store = Store::new(dir);
+    if store.import_copycopy() {
+        store.log("using the sign-in of CopyCopy");
+    }
+    run(store, Mode::Normal { background });
+}
+
+/// A fresh data folder for the self-test inside the folder it was given. Only a folder that an
+/// earlier self-test made (it carries a marker file) is wiped; anything else there is left alone
+/// and the test takes a new name next to it.
+fn selftest_data(dir: &std::path::Path) -> PathBuf {
+    const MARK: &str = ".deepl-rust-selftest";
+    let mut data = dir.join("selftest-data");
+    if data.join(MARK).exists() {
+        let _ = std::fs::remove_dir_all(&data);
+    } else if data.exists() {
+        data = dir.join(format!("selftest-data-{}", std::process::id()));
+    }
+    let _ = std::fs::create_dir_all(&data);
+    let _ = std::fs::write(data.join(MARK), "");
+    data
+}
+
+/// GPUI picks its graphics device when it starts, so the choice is made before that. The
+/// patched backend (vendor/gpui-pre-windows) reads GPUI_RENDERER; a value set from outside wins.
+fn choose_renderer(settings: &Settings) {
+    if std::env::var_os("GPUI_RENDERER").is_none() {
+        std::env::set_var("GPUI_RENDERER", if settings.renderer == "gpu" { "gpu" } else { "software" });
+    }
+}
+
+enum Mode {
+    Normal { background: bool },
+    SelfTest(PathBuf),
+    /// `--bench <folder>`: a start into the tray, measured; off screen like the self-test.
+    Bench(PathBuf),
+}
+
+fn run(store: Store, mode: Mode) {
+    let started = Instant::now();
+    let offscreen = matches!(mode, Mode::SelfTest(_) | Mode::Bench(_));
+    let with_main = matches!(mode, Mode::SelfTest(_));
+    application().with_assets(assets::Assets).run(move |cx| {
+        let mark = |name: &'static str| (name, started.elapsed().as_secs_f64() * 1000.0);
+        let mut marks = vec![mark("platform")];
+        gpui_kit::init(cx);
+        quick::bind_keys(cx);
+        marks.push(mark("kit_init"));
+
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
+        let account = match Account::new(DEEPL_MCP_URL, store.clone()) {
+            Ok(account) => account,
+            Err(e) => {
+                fail(&store, &e);
+                cx.quit();
+                return;
+            }
+        };
+        let signed_in = account.is_signed_in();
+        let net = tx.clone();
+        let emit: worker::Emit = Arc::new(move |event| {
+            let _ = net.unbounded_send(Msg::Net(event));
+        });
+        let log = store.clone();
+        let worker = worker::start(account, emit, move |address| {
+            if !shell::open_url(address) {
+                log.log("the browser could not be opened");
+            }
+        });
+        cx.set_global(Hub::new(store.clone(), worker, tx.clone(), signed_in, offscreen));
+        marks.push(mark("account_worker"));
+        hub::apply_theme(cx);
+        marks.push(mark("theme"));
+
+        // News from the keyboard and network threads, handled on the UI thread.
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            while let Some(msg) = rx.next().await {
+                cx.update(|cx| hub::dispatch(msg, cx));
+            }
+        })
+        .detach();
+
+        if offscreen {
+            // The self-test must never react to the owner's keyboard: no gesture, no shortcuts.
+            hook::GESTURE_ON.store(false, std::sync::atomic::Ordering::SeqCst);
+            hook::configure(hook::Config { inject_copy: false, ..hook::Config::default() });
+        } else {
+            hub::push_hook_config(cx);
+        }
+        let sys = tx.clone();
+        let system_thread = hook::start(!offscreen, move |event| {
+            let _ = sys.unbounded_send(Msg::Sys(event));
+        });
+        if offscreen {
+            hook::GESTURE_ON.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        if let Err(e) = &system_thread {
+            if !offscreen {
+                fail(&store, e);
+                cx.quit();
+                return;
+            }
+        }
+        if signed_in {
+            hub::send(worker::Job::Connect, cx);
+        }
+
+        let created_at = started.elapsed().as_secs_f64() * 1000.0;
+        if let Err(e) = open_windows(with_main, cx) {
+            fail(&store, &format!("Окна не создаются: {e}"));
+            cx.quit();
+            return;
+        }
+        let windows_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+        match &mode {
+            Mode::SelfTest(dir) => {
+                let report = json!({
+                    "framework": format!("GPUI Kit {KIT_VERSION}"),
+                    "core_ready_ms": created_at,
+                    "windows_ready_ms": windows_ms,
+                    "system_thread": system_thread.err().unwrap_or_else(|| "started".into()),
+                    "snapshots": [],
+                    "startup_marks_ms": marks.iter().map(|(n, ms)| format!("{n}: {ms:.0}")).collect::<Vec<_>>(),
+                });
+                selftest::run_steps(dir.clone(), report, cx);
+            }
+            Mode::Bench(dir) => selftest::bench(dir.clone(), windows_ms, cx),
+            Mode::Normal { background } => {
+                let welcomed = hub(cx).settings.welcomed;
+                if !background || !signed_in {
+                    // The first start, or no sign-in yet: show the window so the owner sees what to do.
+                    if signed_in && welcomed {
+                        hub::open_main(0, cx);
+                    } else {
+                        hub::open_settings(5, cx);
+                    }
+                }
+                if !welcomed {
+                    hub_mut(cx).settings.welcomed = true;
+                    hub(cx).save_settings();
+                }
+                store.log(&format!("started in {} ms (GPUI); signed in: {signed_in}; background: {background}", windows_ms as u64));
+                if hub(cx).main.is_none() {
+                    // Started into the tray: once start-up settles, hand back what it touched.
+                    cx.spawn(async move |cx: &mut AsyncApp| {
+                        cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+                        util::trim_memory();
+                    })
+                    .detach();
+                }
+            }
+        }
+    });
+}
+
+/// The mini window is made at start, hidden, so that Ctrl+C+C only has to show it.
+fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
+    let offscreen = hub(cx).offscreen;
+    let Settings { popup_width, popup_height, .. } = hub(cx).settings.clone();
+    let quick_options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(popup_width as f32), px(popup_height as f32))))),
+        focus: false,
+        show: false,
+        kind: WindowKind::PopUp,
+        titlebar: None,
+        is_resizable: true,
+        is_minimizable: false,
+        window_min_size: Some(size(px(520.), px(320.))),
+        app_id: Some("DeepLRust".into()),
+        ..Default::default()
+    };
+    let (quick_handle, quick) = gpui_kit::open_window(quick_options, cx, |window, cx| cx.new(|cx| QuickView::new(window, cx))).map_err(|e| e.to_string())?;
+    let _ = quick_handle.update(cx, |_, window, _| window.set_window_title("DeepL Rust"));
+    type Hwnd = windows_sys::Win32::Foundation::HWND;
+    let quick_hwnd = quick.read(cx).hwnd;
+    hub::later(cx, move || {
+        win::round_corners(quick_hwnd as Hwnd);
+        if offscreen {
+            let scale = win::dpi(quick_hwnd as Hwnd) as f32 / 96.0;
+            selftest::park(quick_hwnd as Hwnd, (popup_width as f32 * scale) as i32, (popup_height as f32 * scale) as i32);
+        }
+    });
+    hub_mut(cx).quick = Some((quick_handle, quick));
+    // The self-test photographs the main window from the start; a normal start makes it on first use.
+    if with_main {
+        create_main(cx)?;
+    }
+    Ok(())
+}
+
+/// The main window, hidden until `MainView::open` places and shows it.
+pub fn create_main(cx: &mut App) -> Result<(), String> {
+    let offscreen = hub(cx).offscreen;
+    let Settings { window_width, window_height, .. } = hub(cx).settings.clone();
+    let main_options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(window_width as f32), px(window_height as f32))))),
+        focus: false,
+        show: false,
+        kind: WindowKind::Normal,
+        is_resizable: true,
+        window_min_size: Some(size(px(820.), px(520.))),
+        app_id: Some("DeepLRust".into()),
+        ..TitleBar::window_options()
+    };
+    let (main_handle, main) = gpui_kit::open_window(main_options, cx, |window, cx| cx.new(|cx| MainView::new(window, cx))).map_err(|e| e.to_string())?;
+
+    let closing = main.clone();
+    let _ = main_handle.update(cx, |_, window, cx| {
+        window.set_window_title("DeepL Rust");
+        window.on_window_should_close(cx, move |_, cx| {
+            closing.update(cx, |v, cx| v.close_requested(cx));
+            false
+        });
+    });
+    type Hwnd = windows_sys::Win32::Foundation::HWND;
+    let main_hwnd = main.read(cx).hwnd_value();
+    if offscreen {
+        hub::later(cx, move || {
+            let scale = win::dpi(main_hwnd as Hwnd) as f32 / 96.0;
+            selftest::park(main_hwnd as Hwnd, (1100. * scale) as i32, (680. * scale) as i32);
+        });
+    }
+    hub_mut(cx).main = Some((main_handle, main));
+    Ok(())
+}

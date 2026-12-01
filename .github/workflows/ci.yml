@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy -p deepl-rust-core -p deepl-rust --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test -p deepl-rust-core -p deepl-rust
+      - name: Release build
+        run: cargo build --release -p deepl-rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepl-rust-windows-x64
+          path: target/release/deepl-rust.exe
