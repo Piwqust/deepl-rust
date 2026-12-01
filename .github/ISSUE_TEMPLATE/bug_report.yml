@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a crash, shortcut issue, or translation/UI problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: For example, which program was active when pressing Ctrl+C+C.
+      placeholder: |
+        1. Select text in ...
+        2. Press Ctrl+C+C
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DeepL Rust version
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version & display scale
+      placeholder: "Windows 11 24H2, 125%"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt (optional)
+      description: You can export `deepl-rust-log.txt` from Settings → Расширенные → Экспорт. It contains only events and timings, never your texts or tokens.
+      render: text

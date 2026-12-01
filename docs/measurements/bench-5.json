@@ -1,0 +1,20 @@
+{
+  "windows_ready_ms": 95.8244,
+  "at_start": {
+    "working_set_mb": 53.4,
+    "private_mb": 42.8
+  },
+  "tray_idle": {
+    "working_set_mb": 1.1,
+    "private_mb": 42.5
+  },
+  "main_window_made_ms": 14.1942,
+  "with_main_window": {
+    "working_set_mb": 39.1,
+    "private_mb": 70.0
+  },
+  "after_release": {
+    "working_set_mb": 1.4,
+    "private_mb": 55.9
+  }
+}

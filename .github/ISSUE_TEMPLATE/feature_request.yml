@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement, localization, or new setting
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow or DeepL feature you are missing.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should it work in DeepL Rust?
+    validations:
+      required: true

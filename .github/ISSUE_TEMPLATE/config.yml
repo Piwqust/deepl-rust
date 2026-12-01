@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: DeepL MCP documentation
+    url: https://developers.deepl.com/docs/mcp
+    about: DeepL's official MCP server documentation (limits, supported tools, OAuth)

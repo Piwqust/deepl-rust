@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="440" viewBox="0 0 900 440" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif">
+<rect width="900" height="440" rx="16" fill="#ffffff"/>
+<rect x="0.5" y="0.5" width="899" height="439" rx="16" fill="none" stroke="#e7e5e4"/>
+<text x="32" y="48" font-size="22" font-weight="700" fill="#1c1917">DeepL for Windows vs DeepL Rust</text>
+<text x="32" y="74" font-size="15" fill="#57534e">Same PC, idle in the tray. Shorter is better; each row has its own scale.</text>
+<rect x="32" y="92" width="12" height="12" rx="3" fill="#3f6fb5"/><text x="50" y="103" font-size="14" fill="#57534e">DeepL for Windows 26.11</text>
+<rect x="249" y="92" width="12" height="12" rx="3" fill="#c4321d"/><text x="267" y="103" font-size="14" fill="#57534e">DeepL Rust 0.5</text>
+<line x1="32" y1="116" x2="868" y2="116" stroke="#e7e5e4"/>
+<text x="32" y="154" font-size="16" font-weight="600" fill="#1c1917">Memory in the tray</text>
+<text x="32" y="175" font-size="13" fill="#57534e">committed, MB</text>
+<rect x="230" y="136" width="540.0" height="18" rx="4" fill="#3f6fb5" fill-opacity="0.35"/>
+<rect x="230" y="136" width="497.2" height="18" rx="4" fill="#3f6fb5"/>
+<text x="780.0" y="150" font-size="15" fill="#1c1917">895–972 MB</text>
+<rect x="230" y="162" width="23.3" height="18" rx="4" fill="#c4321d"/>
+<text x="263.3" y="176" font-size="15" font-weight="700" fill="#1c1917">42 MB</text>
+<line x1="32" y1="208" x2="868" y2="208" stroke="#e7e5e4"/>
+<text x="32" y="246" font-size="16" font-weight="600" fill="#1c1917">Processes</text>
+<rect x="230" y="228" width="540.0" height="18" rx="4" fill="#3f6fb5"/>
+<text x="780.0" y="242" font-size="15" fill="#1c1917">5</text>
+<rect x="230" y="254" width="108.0" height="18" rx="4" fill="#c4321d"/>
+<text x="348.0" y="268" font-size="15" font-weight="700" fill="#1c1917">1</text>
+<line x1="32" y1="300" x2="868" y2="300" stroke="#e7e5e4"/>
+<text x="32" y="338" font-size="16" font-weight="600" fill="#1c1917">Files on disk</text>
+<rect x="230" y="320" width="540.0" height="18" rx="4" fill="#3f6fb5"/>
+<text x="780.0" y="334" font-size="15" fill="#1c1917">415</text>
+<rect x="230" y="346" width="6.0" height="18" rx="4" fill="#c4321d"/>
+<text x="246.0" y="360" font-size="15" font-weight="700" fill="#1c1917">1</text>
+<text x="32" y="422" font-size="12" fill="#a8a29e">i9-14900K, RTX 4080, Windows 11. DeepL Rust: deepl-rust.exe --bench, three runs. Details: docs/PERFORMANCE.md</text>
+</svg>

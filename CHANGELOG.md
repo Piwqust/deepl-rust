@@ -1,0 +1,52 @@
+# Changelog
+
+## 0.5.0 (2026-12-01)
+
+- **Rust-red DeepL icon:** recolored directly from DeepL's original multi-resolution icon (`16×16`
+  through `256×256` RGBA) to `#C4321D` with sharp alpha edges; also shown in the About section.
+- **UI & layout fixes:**
+  - Fixed mini-window (`QuickView`) flexbox collapse in `arrive()` that clipped multi-line translations.
+  - Fixed Write bottom toolbar so `Стиль` / `Тон` dropdowns no longer crush the status line.
+  - Switched Settings body transitions to `arrive_flow()` so tall sections scroll freely.
+  - Dismissing the quit dialog with `Esc` or clicking the backdrop now works as expected.
+  - Added copy-tick feedback (`1.5 s`) to the Write toolbar copy button and entrance rise to image previews.
+  - Synchronized mini-window target languages on main/second language changes, language swap, and settings reset.
+  - Filtered already-blocked apps from the «Выбрать приложения» menu and added `"ask"` save dialog support when sending failed OCR images to DeepL.
+- **Reliability & performance:**
+  - Fixed potential Windows boot-time `Instant` subtraction panics in `Changes::check` and `worker::start`.
+  - Fixed `Trigger::Replace` («Перевод при письме») copy injection when `inject_copy` is disabled, and ensured `paste_into` releases held modifiers without blocking the UI thread.
+  - Moved screen capture modal loop off the GPUI UI thread and centered the multi-monitor hint banner on the active monitor.
+  - Added paragraph joining and contrast-inverted dark-theme fallback to screen-capture OCR.
+  - Fixed `LR_SHARED` icon handle leak on tray tooltip refreshes, cached `SPI_GETCLIENTAREAANIMATION` and clipboard format IDs, cached Write diff highlights, flattened LCS DP buffer, and fast-pathed empty history search.
+  - Cleaned dead Slint-era helpers and cropped DWM window borders from `--selftest` snapshots.
+- **GitHub & docs:** refreshed banners, comparison charts, edge-to-edge screenshots, v0.5.0 benchmarks, issue/PR templates, `CONTRIBUTING.md`, and `SECURITY.md`.
+
+## 0.4.0 (2026-12-01)
+
+- Smooth switching: pages, settings sections, the mini window's tabs and the History / Saved
+  views settle in over 180 ms with a few pixels of rise; a new file row rises into the list.
+- Motion where something new appears: a translation fades up out of the old one, the busy ring
+  waits 200 ms so quick answers never flicker, toasts come in and leave softly, the quit dialog
+  and the style panel ease in, «Скопировать» turns into a tick. Ctrl+C+C still shows the mini
+  window at once. With Windows' «Показывать анимацию» off nothing travels; fades stay.
+- Rust-orange app icon.
+- README with a banner, a comparison chart and screenshots in light and dark.
+
+## 0.3.0 (2026-12-01)
+
+First public version under the name DeepL Rust (the project was called Tolmach before).
+
+- Renamed to DeepL Rust: `deepl-rust.exe`, red icon. Sign-in, history, settings and the
+  start-with-Windows entry move over from `%LOCALAPPDATA%\Tolmach` on the first start.
+- Settings laid out as DeepL's: Основные, Сочетания клавиш, Файлы и перевод, Специальные
+  возможности, Расширенные, plus Аккаунт and О программе.
+- New, as in DeepL: «Спрашивать каждый раз» on close with DeepL's quit dialog; «Перевод при письме»
+  (translate the selected text in place, off by default, Ctrl+Alt+T); restore all shortcuts;
+  block list with «Выбрать приложения» from the running programs; proxy with credentials (the
+  password is kept encrypted); log export; reset all settings; recognition languages for pictures
+  and screen captures (up to three); «Сохраненное» with CSV export; the «Голос» page; «Форма
+  обращения» under the translation; version copy, update check against GitHub releases, licence.
+- Faster and lighter: software rendering (WARP) by default, main window made on first use and given
+  back in the tray, memory returned to Windows in the tray. Windows ready in about 0.09 s instead of
+  0.27 s; about 42 MB committed in the tray instead of 90 MB (`docs/PERFORMANCE.md`).
+- Icons replaced by Lucide (ISC); no DeepL artwork in the repository.
