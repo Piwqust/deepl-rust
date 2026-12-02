@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://piwqust.github.io/deepl-rust/sitemap-index.xml
