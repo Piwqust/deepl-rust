@@ -13,6 +13,6 @@ Why: the graphics driver of a discrete GPU (NVIDIA's in our measurements) loads 
 its own into every process that opens a device. For a translator's windows WARP is fast enough, and
 measured on the same PC it starts the windows about three times faster and halves the memory
 (see `docs/PERFORMANCE.md`). DeepL Rust sets the variable from its settings before GPUI starts;
-«Специальные возможности → Отрисовка окон → Видеокарта» switches back to the hardware adapter.
+Settings → Appearance → Window rendering → Graphics card (GPU) switches back to the hardware adapter.
 
 To update: copy the new release of the crate here, apply the same change, bump nothing else.

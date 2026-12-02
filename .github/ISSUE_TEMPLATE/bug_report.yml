@@ -25,7 +25,7 @@ body:
     id: version
     attributes:
       label: DeepL Rust version
-      placeholder: "0.5.0"
+      placeholder: "0.6.0"
     validations:
       required: true
   - type: input
@@ -37,5 +37,5 @@ body:
     id: logs
     attributes:
       label: Log excerpt (optional)
-      description: You can export `deepl-rust-log.txt` from Settings → Расширенные → Экспорт. It contains only events and timings, never your texts or tokens.
+      description: You can export `deepl-rust-log.txt` from Settings → Advanced → Export log file. It contains only events and timings, never your texts or tokens.
       render: text

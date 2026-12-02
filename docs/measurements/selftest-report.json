@@ -1,215 +1,215 @@
 {
   "framework": "GPUI Kit 0.12",
-  "core_ready_ms": 48.9932,
-  "windows_ready_ms": 86.3394,
+  "core_ready_ms": 56.454499999999996,
+  "windows_ready_ms": 111.3568,
   "system_thread": "started",
   "snapshots": [
     {
       "name": "quick-translate-light",
       "width": 650,
       "height": 400,
-      "capture_ms": 15.2319,
+      "capture_ms": 15.5136,
       "saved": true,
-      "colours": 1670
+      "colours": 1842
     },
     {
       "name": "quick-translate-dark",
       "width": 650,
       "height": 400,
-      "capture_ms": 14.165799999999999,
+      "capture_ms": 14.2909,
       "saved": true,
-      "colours": 1533
+      "colours": 1825
     },
     {
       "name": "quick-busy",
       "width": 650,
       "height": 400,
-      "capture_ms": 11.328299999999999,
+      "capture_ms": 12.817,
       "saved": true,
-      "colours": 2105
+      "colours": 2205
     },
     {
       "name": "quick-write",
       "width": 650,
       "height": 400,
-      "capture_ms": 12.6649,
+      "capture_ms": 12.4534,
       "saved": true,
-      "colours": 2340
+      "colours": 2494
     },
     {
       "name": "quick-write-style",
       "width": 650,
       "height": 400,
-      "capture_ms": 16.2727,
+      "capture_ms": 9.7127,
       "saved": true,
-      "colours": 1756
+      "colours": 1932
     },
     {
       "name": "quick-sign-in",
       "width": 650,
       "height": 400,
-      "capture_ms": 13.1297,
+      "capture_ms": 10.8147,
       "saved": true,
-      "colours": 1020
+      "colours": 1399
     },
     {
       "name": "main-empty-light",
       "width": 1357,
       "height": 841,
-      "capture_ms": 51.6639,
+      "capture_ms": 34.7389,
       "saved": true,
-      "colours": 3165
+      "colours": 3784
     },
     {
       "name": "main-empty-dark",
       "width": 1357,
       "height": 841,
-      "capture_ms": 44.784400000000005,
+      "capture_ms": 30.3908,
       "saved": true,
-      "colours": 3236
+      "colours": 3818
     },
     {
       "name": "main-translate-light",
       "width": 1357,
       "height": 841,
-      "capture_ms": 45.418600000000005,
+      "capture_ms": 30.2014,
       "saved": true,
-      "colours": 1818
+      "colours": 2443
     },
     {
       "name": "main-translate-dark",
       "width": 1357,
       "height": 841,
-      "capture_ms": 46.966300000000004,
+      "capture_ms": 32.4566,
       "saved": true,
-      "colours": 1828
+      "colours": 2401
     },
     {
       "name": "main-write-dark",
       "width": 1357,
       "height": 841,
-      "capture_ms": 42.3701,
+      "capture_ms": 34.5107,
       "saved": true,
-      "colours": 2432
+      "colours": 3198
     },
     {
       "name": "main-write-light",
       "width": 1357,
       "height": 841,
-      "capture_ms": 36.1552,
+      "capture_ms": 30.7072,
       "saved": true,
-      "colours": 2440
+      "colours": 3275
     },
     {
       "name": "main-images",
       "width": 1357,
       "height": 841,
-      "capture_ms": 35.4635,
+      "capture_ms": 28.0342,
       "saved": true,
-      "colours": 1854
+      "colours": 2557
     },
     {
       "name": "main-documents",
       "width": 1357,
       "height": 841,
-      "capture_ms": 40.7082,
+      "capture_ms": 29.2743,
       "saved": true,
-      "colours": 1987
+      "colours": 2866
     },
     {
       "name": "main-history",
       "width": 1357,
       "height": 841,
-      "capture_ms": 36.637299999999996,
+      "capture_ms": 31.895,
       "saved": true,
-      "colours": 2103
+      "colours": 2749
     },
     {
       "name": "main-voice",
       "width": 1357,
       "height": 841,
-      "capture_ms": 31.688599999999997,
+      "capture_ms": 30.7036,
       "saved": true,
-      "colours": 2747
+      "colours": 3430
     },
     {
       "name": "settings-general",
       "width": 1357,
       "height": 841,
-      "capture_ms": 29.6982,
+      "capture_ms": 30.2611,
       "saved": true,
-      "colours": 1729
+      "colours": 3143
     },
     {
       "name": "settings-shortcuts",
       "width": 1357,
       "height": 841,
-      "capture_ms": 36.2331,
+      "capture_ms": 33.5623,
       "saved": true,
-      "colours": 1745
+      "colours": 3374
     },
     {
       "name": "settings-files-translation",
       "width": 1357,
       "height": 841,
-      "capture_ms": 29.483800000000002,
+      "capture_ms": 30.9907,
       "saved": true,
-      "colours": 1846
+      "colours": 3271
     },
     {
       "name": "settings-looks",
       "width": 1357,
       "height": 841,
-      "capture_ms": 32.453500000000005,
+      "capture_ms": 31.396599999999996,
       "saved": true,
-      "colours": 1774
+      "colours": 2829
     },
     {
       "name": "settings-advanced",
       "width": 1357,
       "height": 841,
-      "capture_ms": 31.3215,
+      "capture_ms": 31.421499999999998,
       "saved": true,
-      "colours": 1956
+      "colours": 3341
     },
     {
       "name": "settings-about",
       "width": 1357,
       "height": 841,
-      "capture_ms": 31.4636,
+      "capture_ms": 30.6202,
       "saved": true,
-      "colours": 1827
+      "colours": 3623
     },
     {
       "name": "settings-account",
       "width": 1357,
       "height": 841,
-      "capture_ms": 32.3318,
+      "capture_ms": 29.769199999999998,
       "saved": true,
-      "colours": 1387
+      "colours": 2559
     },
     {
       "name": "main-menu",
       "width": 1357,
       "height": 841,
-      "capture_ms": 29.7727,
+      "capture_ms": 30.409200000000002,
       "saved": true,
-      "colours": 2513
+      "colours": 3537
     },
     {
       "name": "main-select-open",
       "width": 1357,
       "height": 841,
-      "capture_ms": 38.9861,
+      "capture_ms": 34.043499999999995,
       "saved": true,
-      "colours": 1962
+      "colours": 2661
     }
   ],
   "startup_marks_ms": [
-    "platform: 37",
-    "kit_init: 42",
-    "account_worker: 48",
-    "theme: 48"
+    "platform: 45",
+    "kit_init: 50",
+    "account_worker: 55",
+    "theme: 55"
   ],
   "layout_start": [
     "quick: window 668x409 at -32000,-32000; client 650x400; dpi 120",
@@ -217,7 +217,7 @@
     "quick viewport Size { 520px × 320px } scale 1.25",
     "main viewport Size { 1085.6px × 672.8px } scale 1.25"
   ],
-  "gesture_handled_ms": 1.9880000000000002,
+  "gesture_handled_ms": 1.3051,
   "hit_main_page": "client",
   "hit_main_tab": "client",
   "hit_main_menu_button": "client",
@@ -231,8 +231,8 @@
   "click_quick_tab": true,
   "raw_input_f24_events": 0,
   "raw_input_ok": false,
-  "memory_working_set_mb": 104.7,
-  "memory_private_mb": 52.8,
+  "memory_working_set_mb": 100.2,
+  "memory_private_mb": 59.5,
   "layout": [
     "quick: window 668x409 at -32000,-32000; client 650x400; dpi 120",
     "main: window 1375x850 at -32000,-32000; client 1357x841; dpi 120",

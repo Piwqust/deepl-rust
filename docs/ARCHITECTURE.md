@@ -19,9 +19,9 @@ components.
 
 | Crate / folder | What it holds |
 |---|---|
-| `core/` (`deepl-rust-core`) | everything without a window: `net/` (WinHTTP, OAuth with PKCE, MCP), `deepl.rs` (typed DeepL operations), `account.rs`, `worker.rs` (network thread, newest request wins), `sys/` (Ctrl+C+C, hotkeys, tray, clipboard, OCR, screen capture, shell), `settings.rs`, `history.rs`, `store.rs` (files in `%LOCALAPPDATA%\DeepLRust`, DPAPI) |
-| `app/` (`deepl-rust`) | the windows: `main.rs` (start-up, modes), `hub.rs` (shared state, routing of answers), `quick.rs` (mini window), `main_view.rs` (main window and settings), `theme.rs` (DeepL's palette over the Kit theme), `widgets.rs`, `selftest.rs` (`--selftest`, `--bench`) |
-| `assets/` | the app icon and the Lucide icons the windows use |
+| `core/` (`deepl-rust-core`) | everything without a window: `net/` (WinHTTP, OAuth with PKCE, MCP), `deepl.rs` (typed DeepL operations), `i18n.rs` + `locales/` (16 official DeepL UI languages), `account.rs`, `worker.rs` (network thread, newest request wins), `sys/` (Ctrl+C+C, hotkeys, tray, clipboard, OCR, screen capture, shell), `settings.rs`, `history.rs`, `store.rs` (files in `%LOCALAPPDATA%\DeepLRust`, DPAPI) |
+| `app/` (`deepl-rust`) | the windows: `main.rs` (start-up, modes), `hub.rs` (shared state, routing of answers, live language switching), `quick.rs` (mini window), `main_view.rs` (main window and settings), `theme.rs` (Rust Terracotta + Warm Stone light/dark palette over GPUI Kit), `widgets.rs`, `selftest.rs` (`--selftest`, `--bench`) |
+| `assets/` | the Rust-crimson squircle app icon (`deepl-rust.ico/.png`) and the Lucide icons used by the windows |
 | `vendor/gpui-pre-windows` | GPUI's Windows backend with the WARP option (see `vendor/README.md`) |
 
 ## What makes it fast and small
@@ -53,11 +53,11 @@ Motion answers a question or it is cut (`app/src/widgets.rs`, section «motion»
 | Toast | in 200 ms with 8 px of rise, out 140 ms | exits are shorter and quieter than enters |
 | Quit dialog | backdrop and card together, 200 ms, card rises 8 px | paired elements share timing |
 | Style panel, error messages | fade (panel drops 4 px from its button) | they appear because of a click |
-| «Скопировать» | the icon turns into a tick for 1.5 s | the answer is where the click was |
+| Copy button | the icon turns into a check mark for 1.5 s | the answer stays right where you clicked |
 
 Animations are tied to the moment state changed (`Changes`), not to an element appearing: GPUI
 replays an element's animation whenever it comes back into view, and a page shown again must
-draw at rest. With Windows' «Показывать анимацию в Windows» off nothing travels; fades stay.
+draw at rest. With Windows' "Animation effects" disabled nothing travels; fades stay.
 
 ## Pitfalls (checked)
 

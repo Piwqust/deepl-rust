@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 (2026-12-02)
+
+- **100% English default & 16 official DeepL UI languages:**
+  - Switched the primary app language and GitHub documentation to English (`ui_lang: "en"` default; `EN-US` ⇄ `DE` default Auto pair).
+  - Added full compile-time embedded UI localization (`tolmach/core/src/i18n.rs` + `core/locales/*.json`, 478 keys each) matching all 16 official DeepL desktop locales: `en`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt-BR`, `pt-PT`, `ru`, `tr`, `uk`, `zh-Hans`, `zh-Hant`.
+  - Added a live **App language** selector in **Settings → General** that updates window headers, tabs, language names, buttons, dialogs, and system tray menus immediately without restarting.
+- **Visual & UX redesign:**
+  - Redesigned the app icon as a sleek Rust Crimson-to-Ember squircle (`#E45235 → #9C1F10`) housing the white DeepL hexagon cutout.
+  - Refreshed the light and dark palette (Rust Terracotta + Warm Stone), rounded 8 px / 12 px geometry, segmented pill navigation tabs in the 48 px main title bar and Quick popup header, icon-badged Settings sidebar, rounded Settings cards, About hero brand card, and History cards with one-click Copy buttons.
+  - Updated `--selftest` screenshots and `--bench` measurements across the redesigned UI (`60 ms` median cold start, `1.3 ms` popup gesture response).
+  - Removed `README.ru.md` and redesigned the GitHub `README.md` and SVG graphics in English.
+
 ## 0.5.0 (2026-12-01)
 
 - **Rust-red DeepL icon:** recolored directly from DeepL's original multi-resolution icon (`16×16`
