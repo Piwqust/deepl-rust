@@ -143,6 +143,7 @@ fn run(store: Store, mode: Mode) {
             }
         });
         cx.set_global(Hub::new(store.clone(), worker, tx.clone(), signed_in, offscreen));
+        deepl_rust_core::i18n::set(&hub(cx).settings.ui_lang);
         marks.push(mark("account_worker"));
         hub::apply_theme(cx);
         marks.push(mark("theme"));
@@ -182,7 +183,7 @@ fn run(store: Store, mode: Mode) {
 
         let created_at = started.elapsed().as_secs_f64() * 1000.0;
         if let Err(e) = open_windows(with_main, cx) {
-            fail(&store, &format!("Окна не создаются: {e}"));
+            fail(&store, &deepl_rust_core::i18n::fmt1("err.windows_create", &e));
             cx.quit();
             return;
         }

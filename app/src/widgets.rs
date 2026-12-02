@@ -48,13 +48,12 @@ pub enum TabType {
     Ui,
 }
 
-/// NavigationOneWayToggleButton: DeepL's tab. Chosen: light blue fill, blue border, blue text. The
-/// border is always there (transparent when not chosen), so choosing a tab moves nothing.
+/// NavigationOneWayToggleButton: segmented-pill tab with subtle accent border & fill when selected.
 pub fn tab(id: impl Into<ElementId>, label: &str, icon: &str, checked: bool, height: f32, kind: TabType, p: Pal) -> Stateful<Div> {
-    let ink = if checked { p.active_text } else { p.text };
+    let ink = if checked { p.active_text } else { p.muted };
     let (size, semibold) = match kind {
-        TabType::Title => (15., false),
-        TabType::Ui => (14., true),
+        TabType::Title => (14., true),
+        TabType::Ui => (13.5, true),
     };
     h_flex()
         .id(id.into())
@@ -62,34 +61,34 @@ pub fn tab(id: impl Into<ElementId>, label: &str, icon: &str, checked: bool, hei
         .h(px(height))
         .px(px(12.))
         .gap(px(6.))
-        .rounded(px(4.))
+        .rounded(px(8.))
         .border_1()
-        .border_color(if checked { p.accent } else { gpui_kit::transparent_black() })
+        .border_color(if checked { p.accent.opacity(0.45) } else { gpui_kit::transparent_black() })
         .when(checked, |this| this.bg(p.active))
-        .when(!checked, |this| this.hover(|s| s.bg(p.ghost_hover)).active(|s| s.bg(p.ghost_pressed)))
+        .when(!checked, |this| this.hover(|s| s.bg(p.ghost_hover).text_color(p.text)).active(|s| s.bg(p.ghost_pressed)))
         .text_color(ink)
         .text_size(px(size))
         .when(semibold, |this| this.font_weight(FontWeight::SEMIBOLD))
-        .child(ico(icon).size(px(20.)).text_color(ink))
+        .child(ico(icon).size(px(18.)).text_color(ink))
         .child(label.to_string())
 }
 
-/// KeyIcon in DeepL's tool tips and settings: 1 px border, radius 4, 4×2 padding; the same in both
-/// themes (Gray100 fill, Gray400 frame, Gray700 text).
+/// KeyIcon in tooltips and settings: refined rounded 6px stone key cap.
 pub fn keycap(label: &str) -> impl IntoElement {
     div()
-        .px(px(4.))
-        .py(px(1.))
-        .min_w(px(20.))
+        .px(px(6.))
+        .py(px(2.))
+        .min_w(px(22.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
+        .rounded(px(6.))
         .border_1()
-        .border_color(rgb(0x8e8e8e))
-        .bg(rgb(0xe5e5e5))
-        .text_color(rgb(0x3e3e3e))
+        .border_color(rgb(0xd4d4dc))
+        .bg(rgb(0xf2f2f6))
+        .text_color(rgb(0x2a2a32))
         .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
         .child(label.to_string())
 }
 
@@ -97,14 +96,16 @@ pub fn keys(list: &[&str]) -> impl IntoElement {
     h_flex().gap(px(4.)).children(list.iter().map(|k| keycap(k)))
 }
 
-/// The key caps of DeepL's translator page ("Ctrl + C + C"): grey blocks with bold letters.
+/// The key caps of the translator page ("Ctrl + C + C"): rounded pill blocks with bold letters.
 pub fn webkey(label: &str, p: Pal) -> impl IntoElement {
     div()
-        .px(px(7.))
+        .px(px(8.))
         .h(px(24.))
         .flex()
         .items_center()
-        .rounded(px(3.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(p.border)
         .bg(p.webkey)
         .text_color(p.webkey_text)
         .text_size(px(12.))
@@ -376,20 +377,26 @@ pub fn setting_row(title: &str, about: &str, control: impl IntoElement, p: Pal) 
         .child(div().flex_shrink_0().child(control))
 }
 
-/// A settings section: its title (semibold 20) and its rows split by thin lines.
+/// A settings section: its heading (semibold 18) above a rounded 12px card holding its rows.
 pub fn section(title: &str, rows: Vec<AnyElement>, p: Pal) -> Div {
-    let mut out = v_flex().w_full().child(heading(title, p));
+    let mut card = v_flex()
+        .w_full()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .px(px(16.));
     for (i, row) in rows.into_iter().enumerate() {
         if i > 0 {
-            out = out.child(divider(p));
+            card = card.child(divider(p));
         }
-        out = out.child(row);
+        card = card.child(row);
     }
-    out
+    v_flex().w_full().gap(px(8.)).child(heading(title, p)).child(card)
 }
 
 pub fn heading(text: &str, p: Pal) -> impl IntoElement {
-    div().pb(px(8.)).text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(text.to_string())
+    div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(text.to_string())
 }
 
 pub fn hline(p: Pal) -> impl IntoElement {

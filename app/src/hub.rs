@@ -15,7 +15,7 @@ use gpui_kit::*;
 use deepl_rust_core::account::Info;
 use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::history::{Entry, History};
-use deepl_rust_core::lang;
+use deepl_rust_core::{i18n, lang};
 use deepl_rust_core::settings::Settings;
 use deepl_rust_core::store::Store;
 use deepl_rust_core::sys::hook::{self, Gesture, SysEvent, TrayCommand, Trigger};
@@ -25,10 +25,26 @@ use deepl_rust_core::worker::{Event, Job, Worker};
 use crate::main_view::MainView;
 use crate::quick::QuickView;
 
-/// DeepL Write's styles and tones, as its Russian interface names them.
-pub const STYLES: &[(&str, &str)] = &[("academic", "Академический"), ("business", "Деловой"), ("casual", "Разговорный"), ("simple", "Простой")];
-pub const TONES: &[(&str, &str)] = &[("confident", "Уверенный"), ("diplomatic", "Дипломатичный"), ("enthusiastic", "Воодушевленный"), ("friendly", "Дружелюбный")];
+/// DeepL Write's styles and tones, resolved in the active UI language.
+pub const STYLE_KEYS: &[&str] = &["academic", "business", "casual", "simple"];
+pub const TONE_KEYS: &[&str] = &["confident", "diplomatic", "enthusiastic", "friendly"];
 pub const CHAR_LIMIT: usize = 5000;
+
+pub fn style_name(code: &str) -> String {
+    i18n::tr(&format!("style.{code}"))
+}
+
+pub fn tone_name(code: &str) -> String {
+    i18n::tr(&format!("tone.{code}"))
+}
+
+pub fn styles() -> Vec<(&'static str, String)> {
+    STYLE_KEYS.iter().map(|c| (*c, style_name(c))).collect()
+}
+
+pub fn tones() -> Vec<(&'static str, String)> {
+    TONE_KEYS.iter().map(|c| (*c, tone_name(c))).collect()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Owner {
@@ -182,15 +198,15 @@ impl Hub {
     }
 
     pub fn auto_label(&self) -> String {
-        format!("Авто: {} ⇄ {}", short(&self.settings.main), short(&self.settings.second))
+        i18n::fmt2("lang.auto_pair", &short(&self.settings.main), &short(&self.settings.second))
     }
 
-    pub fn style_label(&self) -> Option<&'static str> {
-        STYLES.iter().find(|(c, _)| *c == self.settings.write_style).map(|(_, n)| *n)
+    pub fn style_label(&self) -> Option<String> {
+        STYLE_KEYS.contains(&self.settings.write_style.as_str()).then(|| style_name(&self.settings.write_style))
     }
 
-    pub fn tone_label(&self) -> Option<&'static str> {
-        TONES.iter().find(|(c, _)| *c == self.settings.write_tone).map(|(_, n)| *n)
+    pub fn tone_label(&self) -> Option<String> {
+        TONE_KEYS.contains(&self.settings.write_tone.as_str()).then(|| tone_name(&self.settings.write_tone))
     }
 
     /// A language list as DeepL groups it: suggested languages first, then all.
@@ -221,20 +237,20 @@ impl Hub {
             ListKind::FileTarget | ListKind::ImageTarget => (suggest(usual), all_targets()),
             ListKind::Main | ListKind::Second => (Vec::new(), all_targets()),
             ListKind::Source => {
-                let mut first = vec![row("auto", "Определить язык".into())];
+                let mut first = vec![row("auto", i18n::tr("lang.detect"))];
                 first.extend(suggest(s.recent.iter().map(|c| lang::base(c)).collect()));
                 (first, lang::sources().into_iter().map(|(c, n)| row(&c, n)).collect())
             }
             ListKind::WriteLang => (
-                vec![row("auto", "Определить язык".into())],
+                vec![row("auto", i18n::tr("lang.detect"))],
                 lang::WRITE_LANGUAGES.iter().map(|c| row(c, lang::name(c))).collect(),
             ),
         };
         let mut groups = Vec::new();
         if !suggested.is_empty() {
-            groups.push(SearchableGroup::new("Предложенные языки").items(suggested));
+            groups.push(SearchableGroup::new(i18n::tr("lang.suggested")).items(suggested));
         }
-        groups.push(SearchableGroup::new("Все языки").items(all));
+        groups.push(SearchableGroup::new(i18n::tr("lang.all")).items(all));
         groups
     }
 
@@ -264,7 +280,7 @@ pub fn short(code: &str) -> String {
 }
 
 pub fn seconds(millis: u64) -> String {
-    format!("{:.2} с", millis as f64 / 1000.0).replace('.', ",")
+    i18n::fmt1("unit.sec", &format!("{:.2}", millis as f64 / 1000.0))
 }
 
 pub fn hub(cx: &App) -> &Hub {
@@ -314,12 +330,27 @@ pub fn push_hook_config(cx: &App) {
     deepl_rust_core::sys::ocr::set_languages(&s.ocr_langs);
     let password = if s.proxy_user.is_empty() { Vec::new() } else { hub(cx).store.read_secret(PROXY_SECRET).unwrap_or_default() };
     deepl_rust_core::net::http::set_proxy(&s.proxy, &s.proxy_user, &String::from_utf8_lossy(&password));
-    hook::set_tooltip(if !hub(cx).signed_in {
-        "DeepL Rust: войдите в DeepL"
+    hook::set_tooltip(&i18n::tr(if !hub(cx).signed_in {
+        "tray.sign_in"
     } else if !s.gesture {
-        "DeepL Rust: Ctrl+C+C выключен"
+        "tray.off"
     } else {
-        "DeepL Rust: Ctrl+C+C переводит"
+        "tray.ready"
+    }));
+}
+
+pub fn set_ui_language(code: &str, cx: &mut App) {
+    let canonical = i18n::set(code);
+    {
+        let h = hub_mut(cx);
+        h.settings.ui_lang = canonical.to_string();
+        h.save_settings();
+    }
+    push_hook_config(cx);
+    cx.defer(|cx| {
+        with_quick(cx, |v, window, cx| v.language_changed(window, cx));
+        with_main(cx, |v, window, cx| v.language_changed(window, cx));
+        cx.refresh_windows();
     });
 }
 
@@ -395,7 +426,7 @@ pub fn start_sign_in(cx: &mut App) {
         h.signing_in = true;
         let attempt = h.attempt;
         h.worker.send(Job::SignIn { attempt });
-        toast("Открываю браузер для входа в DeepL", cx);
+        toast(&i18n::tr("toast.opening_browser"), cx);
     }
     account_changed(cx);
 }
@@ -483,7 +514,7 @@ pub fn translate_clipboard(cx: &mut App) {
 /// The owner draws a frame on screen; the text inside it is read and translated.
 pub fn screen_capture(cx: &mut App) {
     if !hub(cx).signed_in {
-        toast("Сначала войдите в аккаунт DeepL", cx);
+        toast(&i18n::tr("toast.sign_in_first"), cx);
         open_settings(5, cx);
         return;
     }
@@ -528,10 +559,10 @@ pub fn dispatch(msg: Msg, cx: &mut App) {
                 let gesture = Gesture { trigger: Trigger::Gesture, text: Some(text), private: false, source_window: 0, anchor, millis_to_text: millis, injected: false };
                 with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx));
             }
-            Ok(_) => toast("Текст не распознан. Пожалуйста, повторите попытку.", cx),
+            Ok(_) => toast(&i18n::tr("toast.no_text_ocr"), cx),
             Err(e) => {
                 hub(cx).store.log(&format!("screen recognition failed: {e}"));
-                toast(&format!("Ошибка при обработке: {e}"), cx);
+                toast(&i18n::fmt1("toast.ocr_error", &e), cx);
             }
         },
     }
@@ -548,7 +579,7 @@ fn on_sys(event: SysEvent, cx: &mut App) {
         SysEvent::ScreenShortcut => screen_capture(cx),
         SysEvent::HotkeyTaken(label) => {
             hub(cx).store.log(&format!("shortcut {label} is taken by another program"));
-            toast(&format!("Сочетание {label} уже занято другой программой"), cx);
+            toast(&i18n::fmt1("toast.hotkey_taken", &label), cx);
         }
         SysEvent::Tray(command) => match command {
             TrayCommand::Open => show_main(cx, |v, window, cx| v.open(v.page, window, cx)),
@@ -588,7 +619,7 @@ fn on_net(event: Event, cx: &mut App) {
                 h.after_sign_in.take()
             };
             account_changed(cx);
-            toast("Вход выполнен", cx);
+            toast(&i18n::tr("toast.signed_in"), cx);
             match pending {
                 Some(Owner::Quick) => with_quick(cx, |v, window, cx| {
                     v.run(window, cx);
@@ -618,7 +649,7 @@ fn on_net(event: Event, cx: &mut App) {
             h.signed_in = false;
             h.info = Info::default();
             account_changed(cx);
-            toast("Вы вышли из аккаунта DeepL", cx);
+            toast(&i18n::tr("toast.signed_out"), cx);
         }
         Event::Translated { id, text, detected, target, millis, ignored } => {
             let owner = hub_mut(cx).take_owner(id);

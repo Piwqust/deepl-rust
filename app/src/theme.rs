@@ -68,39 +68,39 @@ impl Pal {
         let pick = |light: u32, dark_value: u32| if dark { c(dark_value) } else { c(light) };
         Pal {
             dark,
-            app: pick(0xffffff, 0x191919),
-            page: pick(0xffffff, 0x292929),
-            window: pick(0xf5f5f5, 0x292929),
-            surface: pick(0xffffff, 0x292929),
-            border: pick(0xe5e5e5, 0x3e3e3e),
-            line: pick(0xe5e5e5, 0x555555),
-            dropbox: pick(0xf5f5f5, 0x191919),
-            bar: pick(0xf5f5f5, 0x3e3e3e),
-            swap: pick(0xf5f5f5, 0x252525),
-            text: pick(0x292929, 0xf5f5f5),
-            muted: pick(0x6f6f6f, 0xc6c6c6),
-            placeholder: pick(0x8e8e8e, 0xababab),
-            accent: c(0x0070c9),
-            accent_hover: c(0x0053a9),
-            accent_pressed: c(0x00388d),
-            on_accent: c(0xedf6ff),
-            active: pick(0xedf6ff, 0x00388d),
-            active_text: pick(0x0053a9, 0xedf6ff),
-            basic: pick(0xffffff, 0x292929),
-            basic_hover: pick(0xf5f5f5, 0x3e3e3e),
-            basic_pressed: pick(0xe5e5e5, 0x191919),
-            basic_border: pick(0xe5e5e5, 0x555555),
-            ghost_hover: if dark { ca(0x00000026) } else { ca(0x0000000d) },
-            ghost_pressed: if dark { ca(0x00000040) } else { ca(0x0000001a) },
-            disabled: if dark { ca(0x00000026) } else { ca(0x00000008) },
+            app: pick(0xfafafa, 0x141416),
+            page: pick(0xffffff, 0x1c1c20),
+            window: pick(0xf5f5f7, 0x141416),
+            surface: pick(0xffffff, 0x232328),
+            border: pick(0xe6e6ea, 0x2f2f36),
+            line: pick(0xe2e2e7, 0x2d2d34),
+            dropbox: pick(0xf6f6f8, 0x18181c),
+            bar: pick(0xf6f6f8, 0x19191d),
+            swap: pick(0xf3f3f6, 0x232328),
+            text: pick(0x1a1a1e, 0xf2f2f5),
+            muted: pick(0x64646e, 0xa1a1aa),
+            placeholder: pick(0x8c8c96, 0x7c7c86),
+            accent: pick(0xd64026, 0xf06449),
+            accent_hover: pick(0xb8311b, 0xf47b63),
+            accent_pressed: pick(0x962514, 0xe04f36),
+            on_accent: c(0xffffff),
+            active: pick(0xfff1ee, 0x3b1d17),
+            active_text: pick(0xb8311b, 0xff9a85),
+            basic: pick(0xffffff, 0x232328),
+            basic_hover: pick(0xf5f5f7, 0x2e2e34),
+            basic_pressed: pick(0xeaecef, 0x1a1a1f),
+            basic_border: pick(0xdcdce2, 0x383842),
+            ghost_hover: if dark { ca(0xffffff14) } else { ca(0x0000000d) },
+            ghost_pressed: if dark { ca(0xffffff22) } else { ca(0x00000018) },
+            disabled: if dark { ca(0xffffff14) } else { ca(0x0000000a) },
             disabled_text: if dark { ca(0xffffff59) } else { ca(0x00000040) },
-            danger: pick(0xc34331, 0xffb2a7),
-            success: pick(0x007f59, 0x43dea9),
-            webkey: pick(0xe5e5e5, 0x555555),
-            webkey_text: pick(0x3e3e3e, 0xe5e5e5),
-            toast: c(0x555555),
-            change: pick(0x007f59, 0x43dea9),
-            change_soft: if dark { ca(0x43dea926) } else { ca(0x9cf7d166) },
+            danger: pick(0xc34331, 0xff9f93),
+            success: pick(0x0d8a5f, 0x3dd9a4),
+            webkey: pick(0xeaeaee, 0x32323a),
+            webkey_text: pick(0x2a2a32, 0xe4e4ea),
+            toast: pick(0x1f1f24, 0x2c2c34),
+            change: pick(0x0d8a5f, 0x3dd9a4),
+            change_soft: if dark { ca(0x3dd9a426) } else { ca(0x9cf7d166) },
         }
     }
 }
@@ -109,7 +109,7 @@ pub fn pal(cx: &App) -> Pal {
     *cx.global::<Pal>()
 }
 
-/// Puts DeepL's colours on the Kit for the light or the dark scheme and redraws every window.
+/// Puts the Rust Terracotta + Warm Stone palette on GPUI Kit and redraws every window.
 pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
     let p = Pal::new(dark);
     cx.set_global(p);
@@ -117,9 +117,8 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
     Theme::update(cx, |t| {
         t.font_family = "Segoe UI".into();
         t.font_size = px(font_size);
-        // DeepL rounds its controls by 4 and its boxes and pop-ups by 8.
-        t.radius = px(4.);
-        t.radius_lg = px(8.);
+        t.radius = px(8.);
+        t.radius_lg = px(12.);
         t.shadow = true;
         t.background = p.window;
         t.foreground = p.text;
@@ -133,7 +132,6 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
         t.primary_hover = p.accent_hover;
         t.primary_active = p.accent_pressed;
         t.primary_foreground = p.on_accent;
-        // The Kit's default button is DeepL's Basic button: white (dark: Gray800) with a 1 px border.
         t.button = p.basic;
         t.button_hover = p.basic_hover;
         t.button_active = p.basic_pressed;
@@ -150,17 +148,15 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
         t.secondary_hover = p.basic_hover;
         t.secondary_active = p.basic_pressed;
         t.secondary_foreground = p.text;
-        // A ghost button lights up with the accent (the Kit halves it in the dark scheme).
-        t.accent = if dark { ca(0x0000004d) } else { p.ghost_hover };
+        t.accent = if dark { ca(0xffffff14) } else { p.ghost_hover };
         t.accent_foreground = p.text;
         t.popover = p.surface;
         t.popover_foreground = p.text;
         t.list_hover = p.basic_hover;
         t.list_active = p.active;
         t.list_active_border = p.accent;
-        t.selection = if dark { ca(0x60afff66) } else { ca(0x0070c940) };
-        t.link = if dark { c(0x60afff) } else { p.accent };
-        // The close button of the title bar turns Windows red when hovered.
+        t.selection = if dark { ca(0xf0644959) } else { ca(0xd6402633) };
+        t.link = if dark { c(0xff8c75) } else { p.accent };
         t.danger = c(0xc42b1c);
         t.danger_active = c(0x9b2316);
         t.danger_foreground = c(0xffffff);
@@ -168,8 +164,8 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
         t.switch = p.placeholder;
         t.title_bar = p.app;
         t.title_bar_border = p.line;
-        t.skeleton = if dark { c(0x3e3e3e) } else { c(0xe5e5e5) };
-        t.scrollbar_thumb = if dark { c(0x8e8e8e) } else { c(0xc6c6c6) };
-        t.scrollbar_thumb_hover = if dark { c(0xababab) } else { c(0x8e8e8e) };
+        t.skeleton = if dark { c(0x2f2f36) } else { c(0xe6e6ea) };
+        t.scrollbar_thumb = if dark { c(0x52525c) } else { c(0xc8c8d0) };
+        t.scrollbar_thumb_hover = if dark { c(0x767682) } else { c(0x9898a2) };
     });
 }

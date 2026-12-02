@@ -42,12 +42,13 @@ pub fn steps() -> Vec<Step> {
     let snap_main = |name: &'static str| -> Step { Box::new(move |cx, dir, report| snap(main_hwnd(cx), dir, name, report)) };
     vec![
         Box::new(|cx, _, report| {
+            deepl_rust_core::i18n::set("en");
             report["layout_start"] = json!(layout(cx));
             press_f24();
             set_theme(false, cx);
             hub::with_quick(cx, |v, window, cx| {
                 v.test_show(0, "The meeting was moved to Monday morning. Please send me the report before Friday.",
-                    Some("Встреча перенесена на утро понедельника. Пожалуйста, пришлите мне отчёт до пятницы."), false, window, cx)
+                    Some("Das Treffen wurde auf Montagmorgen verschoben. Bitte senden Sie mir den Bericht vor Freitag."), false, window, cx)
             });
         }),
         snap_quick("quick-translate-light"),
@@ -102,11 +103,11 @@ pub fn steps() -> Vec<Step> {
         snap_main("main-documents"),
         Box::new(|cx, _, _| {
             for (source, result) in [
-                ("Good morning", "Доброе утро"),
-                ("The invoice is attached.", "Счёт во вложении."),
-                ("Could you check the numbers again?", "Не могли бы вы ещё раз проверить цифры?"),
+                ("Good morning", "Guten Morgen"),
+                ("The invoice is attached.", "Die Rechnung ist beigefügt."),
+                ("Could you check the numbers again?", "Könnten Sie die Zahlen noch einmal überprüfen?"),
             ] {
-                hub::remember("translate", source, result, "EN", "RU", cx);
+                hub::remember("translate", source, result, "EN", "DE", cx);
             }
             main_page(5, 0, cx);
         }),
@@ -131,23 +132,23 @@ pub fn steps() -> Vec<Step> {
         // a title bar tab, the menu button (a Kit Button), a settings section, the mini window's tab.
         Box::new(|cx, _, _| {
             main_page(0, 0, cx);
-            hub::with_quick(cx, |v, window, cx| v.test_show(0, "Hello", Some("Привет"), false, window, cx));
+            hub::with_quick(cx, |v, window, cx| v.test_show(0, "Hello", Some("Hallo"), false, window, cx));
         }),
         // What Windows is told each part of the main window is (client, caption, a window button):
         // a mouse move first, since GPUI answers from the element under the last pointer position.
         Box::new(|cx, _, _| hover(main_hwnd(cx), 500., 400.)),
         Box::new(|cx, _, _| hit_test("hit_main_page", main_hwnd(cx), 500., 400.)),
-        Box::new(|cx, _, _| hover(main_hwnd(cx), 200., 22.)),
-        Box::new(|cx, _, _| hit_test("hit_main_tab", main_hwnd(cx), 200., 22.)),
-        Box::new(|cx, _, _| hover(main_hwnd(cx), 24., 22.)),
-        Box::new(|cx, _, _| hit_test("hit_main_menu_button", main_hwnd(cx), 24., 22.)),
-        Box::new(|cx, _, _| hover(main_hwnd(cx), 800., 22.)),
-        Box::new(|cx, _, _| hit_test("hit_main_title_space", main_hwnd(cx), 800., 22.)),
-        Box::new(|cx, _, _| hover(main_hwnd(cx), window_width(main_hwnd(cx)) - 17., 22.)),
-        Box::new(|cx, _, _| hit_test("hit_main_close", main_hwnd(cx), window_width(main_hwnd(cx)) - 17., 22.)),
-        // «Войти» sits left of the three window buttons (34 px each) and an 8 px gap.
-        Box::new(|cx, _, _| hover(main_hwnd(cx), window_width(main_hwnd(cx)) - 150., 22.)),
-        Box::new(|cx, _, _| hit_test("hit_main_sign_in", main_hwnd(cx), window_width(main_hwnd(cx)) - 150., 22.)),
+        Box::new(|cx, _, _| hover(main_hwnd(cx), 200., 24.)),
+        Box::new(|cx, _, _| hit_test("hit_main_tab", main_hwnd(cx), 200., 24.)),
+        Box::new(|cx, _, _| hover(main_hwnd(cx), 24., 24.)),
+        Box::new(|cx, _, _| hit_test("hit_main_menu_button", main_hwnd(cx), 24., 24.)),
+        Box::new(|cx, _, _| hover(main_hwnd(cx), 800., 24.)),
+        Box::new(|cx, _, _| hit_test("hit_main_title_space", main_hwnd(cx), 800., 24.)),
+        Box::new(|cx, _, _| hover(main_hwnd(cx), window_width(main_hwnd(cx)) - 17., 24.)),
+        Box::new(|cx, _, _| hit_test("hit_main_close", main_hwnd(cx), window_width(main_hwnd(cx)) - 17., 24.)),
+        // "Sign in" sits left of the three window buttons.
+        Box::new(|cx, _, _| hover(main_hwnd(cx), window_width(main_hwnd(cx)) - 150., 24.)),
+        Box::new(|cx, _, _| hit_test("hit_main_sign_in", main_hwnd(cx), window_width(main_hwnd(cx)) - 150., 24.)),
         Box::new(|cx, _, _| hover(quick_hwnd(cx), 200., 34.)),
         Box::new(|cx, _, _| hit_test("hit_quick_tab", quick_hwnd(cx), 200., 34.)),
         Box::new(|cx, _, _| hover(main_hwnd(cx), 500., 400.)),
@@ -157,11 +158,11 @@ pub fn steps() -> Vec<Step> {
                 report[name] = json!(answer);
             }
         }),
-        Box::new(|cx, _, _| click(main_hwnd(cx), 200., 22.)),
+        Box::new(|cx, _, _| click(main_hwnd(cx), 200., 24.)),
         Box::new(|cx, _, report| {
             report["click_main_tab"] = json!(main_where(cx).0 == 1);
             set_theme(true, cx);
-            click(main_hwnd(cx), 24., 22.);
+            click(main_hwnd(cx), 24., 24.);
         }),
         Box::new(|cx, dir, report| snap(main_hwnd(cx), dir, "main-menu", report)),
         Box::new(|cx, _, _| {
@@ -179,7 +180,8 @@ pub fn steps() -> Vec<Step> {
         Box::new(|cx, _, _| {
             press_escape(main_hwnd(cx));
             main_page(6, 0, cx);
-        }),        Box::new(|cx, _, _| click(main_hwnd(cx), 80., 112.)),
+        }),
+        Box::new(|cx, _, _| click(main_hwnd(cx), 80., 120.)),
         Box::new(|cx, _, report| {
             report["click_settings_section"] = json!(main_where(cx) == (SETTINGS_PAGE, 1));
             click(quick_hwnd(cx), 200., 34.);

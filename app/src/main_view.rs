@@ -1,5 +1,5 @@
-//! The main window, laid out as DeepL's: its own title bar with the tabs Переводчик, Write,
-//! Изображения, Документы and История, and the settings with their sections.
+//! The main window: custom title bar with segmented tabs (Text, Write, Images, Files, Voice,
+//! History), workspace views, and card-based Settings with 16 official DeepL UI languages.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -19,41 +19,57 @@ use gpui_kit::*;
 
 use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::diff;
-use deepl_rust_core::lang;
+use deepl_rust_core::{history, i18n, lang, update};
 use deepl_rust_core::settings::{Hotkey, Settings, DEFAULT_REPLACE_HOTKEY, DEFAULT_SCREEN_HOTKEY, DEFAULT_WRITE_HOTKEY};
 use deepl_rust_core::sys::{hook, ocr, shell, window as win};
-use deepl_rust_core::{history, update};
-use deepl_rust_core::util::{self, plural, snippet};
+use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, CHAR_LIMIT, STYLES, TONES};
+use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, CHAR_LIMIT, STYLE_KEYS, TONE_KEYS};
 use crate::quick::{lang_select, refresh_select, LangDelegate, LangSelect};
 use crate::theme::pal;
 use crate::widgets::{answer_area, badges, button, heading, hline, icon_button, ico, keys, problem, rise, section, setting_row, tab, toast, TabType, Toast, Flip, Changes, arrive, arrive_flow, new_row, tool_icon, vline, webkey, ease_enter, ENTER, EXIT, TOAST_FOR};
 
-/// The title bar's tabs, named as DeepL 26.11.1 names them in its own window.
-pub const PAGES: &[(&str, &str)] = &[
-    ("translate", "Текст"),
-    ("write", "Write"),
-    ("photo", "Изображения"),
-    ("file", "Файлы"),
-    ("mic", "Голос"),
-    ("history", "История"),
-];
+fn pages() -> Vec<(&'static str, String)> {
+    vec![
+        ("translate", i18n::tr("tab.text")),
+        ("write", i18n::tr("tab.write")),
+        ("photo", i18n::tr("tab.images")),
+        ("file", i18n::tr("tab.files")),
+        ("mic", i18n::tr("tab.voice")),
+        ("history", i18n::tr("tab.history")),
+    ]
+}
 pub const VOICE_PAGE: usize = 4;
 pub const HISTORY_PAGE: usize = 5;
 pub const SETTINGS_PAGE: usize = 6;
 const ACCOUNT_SECTION: usize = 5;
 /// The longest pause after typing before the text goes to DeepL.
 const LIVE_PAUSE_MS: u64 = 350;
-/// The Kit's text area keeps about 9 px inside its edge; these put its text where DeepL's starts
-/// (26 from the top, 32 from the side), in line with the hints and the answer.
+/// Top and horizontal padding inside the editor panes.
 const TEXTAREA_TOP: f32 = 18.;
 const TEXTAREA_SIDE: f32 = 23.;
-/// DeepL's sections of the settings, plus the account and «О программе».
-const SECTIONS: &[&str] = &["Основные", "Сочетания клавиш", "Файлы и перевод", "Специальные возможности", "Расширенные", "Аккаунт", "О программе"];
-const FORMALITY: &[(&str, &str)] = &[("default", "Автоматически"), ("prefer_more", "Официально (на «вы»)"), ("prefer_less", "Неофициально (на «ты»)")];
+
+fn section_defs() -> Vec<(&'static str, String)> {
+    vec![
+        ("settings", i18n::tr("settings.general")),
+        ("keyboard", i18n::tr("settings.shortcuts")),
+        ("file", i18n::tr("settings.files_translation")),
+        ("sparkle", i18n::tr("settings.appearance")),
+        ("shield", i18n::tr("settings.advanced")),
+        ("user", i18n::tr("settings.account")),
+        ("info", i18n::tr("settings.about")),
+    ]
+}
+
+fn formality_items() -> Vec<(&'static str, String)> {
+    vec![
+        ("default", i18n::tr("formality.default")),
+        ("prefer_more", i18n::tr("formality.more")),
+        ("prefer_less", i18n::tr("formality.less")),
+    ]
+}
 
 type ChoiceSelect = SelectState<Vec<Lang>>;
 
@@ -126,6 +142,7 @@ pub struct MainView {
     blocked_input: Entity<InputState>,
     main_lang: Entity<LangSelect>,
     second_lang: Entity<LangSelect>,
+    ui_lang: Entity<ChoiceSelect>,
 
     toast: Option<Toast>,
     toast_task: Option<Task<()>>,
@@ -157,14 +174,20 @@ pub struct MainView {
     _subscriptions: Vec<Subscription>,
 }
 
-fn choices(list: &[(&str, &str)], none: &str) -> Vec<Lang> {
+fn choices(list: &[(&str, String)], none: &str) -> Vec<Lang> {
     std::iter::once(Lang { code: "default".into(), name: none.to_string().into() })
-        .chain(list.iter().map(|(c, n)| Lang { code: c.to_string().into(), name: n.to_string().into() }))
+        .chain(list.iter().map(|(c, n)| Lang { code: c.to_string().into(), name: n.clone().into() }))
         .collect()
 }
 
-fn choice_select(list: &[(&str, &str)], none: &str, current: &str, window: &mut Window, cx: &mut App) -> Entity<ChoiceSelect> {
+fn choice_select(list: &[(&str, String)], none: &str, current: &str, window: &mut Window, cx: &mut App) -> Entity<ChoiceSelect> {
     let items = choices(list, none);
+    let index = items.iter().position(|l| l.code.as_ref() == current).map(|i| gpui_kit::component::IndexPath::default().row(i));
+    cx.new(|cx| SelectState::new(items, index, window, cx))
+}
+
+fn plain_select(list: &[(&str, &str)], current: &str, window: &mut Window, cx: &mut App) -> Entity<ChoiceSelect> {
+    let items: Vec<Lang> = list.iter().map(|(c, n)| Lang { code: c.to_string().into(), name: n.to_string().into() }).collect();
     let index = items.iter().position(|l| l.code.as_ref() == current).map(|i| gpui_kit::component::IndexPath::default().row(i));
     cx.new(|cx| SelectState::new(items, index, window, cx))
 }
@@ -182,11 +205,11 @@ fn hotkey_of(keystroke: &Keystroke) -> Option<Hotkey> {
 
 impl MainView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> MainView {
-        let source = cx.new(|cx| TextareaState::new(window, cx).placeholder("Введите или вставьте текст для перевода"));
+        let source = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::tr("tr.placeholder")));
         let result = cx.new(|cx| TextareaState::new(window, cx));
-        let write_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Введите или вставьте текст, чтобы увидеть идеи по улучшению."));
-        let history_search = cx.new(|cx| InputState::new(window, cx).placeholder("Поиск в истории"));
-        let blocked_input = cx.new(|cx| InputState::new(window, cx).placeholder("Например, keepass.exe"));
+        let write_input = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::tr("write.placeholder")));
+        let history_search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::tr("history.search")));
+        let blocked_input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::tr("adv.blocked_ph")));
         let source_lang = lang_select(ListKind::Source, window, cx);
         let target_lang = lang_select(ListKind::Target, window, cx);
         let write_lang = lang_select(ListKind::WriteLang, window, cx);
@@ -194,20 +217,21 @@ impl MainView {
         let image_lang = lang_select(ListKind::ImageTarget, window, cx);
         let main_lang = lang_select(ListKind::Main, window, cx);
         let second_lang = lang_select(ListKind::Second, window, cx);
-        let (style, tone) = {
+        let (style, tone, ui_lang_code) = {
             let s = &hub(cx).settings;
-            (s.write_style.clone(), s.write_tone.clone())
+            (s.write_style.clone(), s.write_tone.clone(), s.ui_lang.clone())
         };
-        let write_style = choice_select(STYLES, "Без стиля", &style, window, cx);
-        let write_tone = choice_select(TONES, "Без тона", &tone, window, cx);
+        let write_style = choice_select(&hub::styles(), &i18n::tr("write.no_style"), &style, window, cx);
+        let write_tone = choice_select(&hub::tones(), &i18n::tr("write.no_tone"), &tone, window, cx);
+        let ui_lang = plain_select(i18n::UI_LANGS, &ui_lang_code, window, cx);
         let first = hub(cx).current(ListKind::FileTarget);
         let (proxy, proxy_user) = {
             let s = &hub(cx).settings;
             (s.proxy.clone(), s.proxy_user.clone())
         };
-        let proxy_input = cx.new(|cx| InputState::new(window, cx).placeholder("Например, 10.0.0.1:3128").default_value(proxy));
-        let proxy_user_input = cx.new(|cx| InputState::new(window, cx).placeholder("Имя пользователя").default_value(proxy_user));
-        let proxy_password_input = cx.new(|cx| InputState::new(window, cx).placeholder("Пароль").masked(true));
+        let proxy_input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::tr("adv.proxy_ph")).default_value(proxy));
+        let proxy_user_input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::tr("adv.proxy_user")).default_value(proxy_user));
+        let proxy_password_input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::tr("adv.proxy_pass")).masked(true));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe_in(&source, window, |this, state, event: &InputEvent, window, cx| {
@@ -257,6 +281,12 @@ impl MainView {
                 }
             }));
         }
+        subscriptions.push(cx.subscribe_in(&ui_lang, window, |_, _, event: &SelectEvent<Vec<Lang>>, _, cx| {
+            if let SelectEvent::Confirm(Some(code)) = event {
+                let code = code.to_string();
+                cx.defer(move |cx| hub::set_ui_language(&code, cx));
+            }
+        }));
 
         let draft = hub_mut(cx).draft.take();
         let mut view = MainView {
@@ -302,6 +332,7 @@ impl MainView {
             blocked_input,
             main_lang,
             second_lang,
+            ui_lang,
             toast: None,
             toast_task: None,
             copied: false,
@@ -530,7 +561,12 @@ impl MainView {
         }
     }
 
-    /// Every language list again: after a choice elsewhere, or when the account's list arrives.
+    pub fn language_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_lists(window, cx);
+        cx.notify();
+    }
+
+    /// Every language list again: after a choice elsewhere, a UI language change, or when the account's list arrives.
     pub fn refresh_lists(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (select, kind) in [
             (self.source_lang.clone(), ListKind::Source),
@@ -550,12 +586,26 @@ impl MainView {
             let groups = hub(cx).lang_groups(kind, None);
             refresh_select(&select, groups, current, window, cx);
         }
-        let (style, tone) = {
+        let (style, tone, ui_lang) = {
             let s = &hub(cx).settings;
-            (SharedString::from(s.write_style.clone()), SharedString::from(s.write_tone.clone()))
+            (
+                SharedString::from(s.write_style.clone()),
+                SharedString::from(s.write_tone.clone()),
+                SharedString::from(s.ui_lang.clone()),
+            )
         };
-        self.write_style.update(cx, |s, cx| s.set_selected_value(&style, window, cx));
-        self.write_tone.update(cx, |s, cx| s.set_selected_value(&tone, window, cx));
+        let style_items = choices(&hub::styles(), &i18n::tr("write.no_style"));
+        let tone_items = choices(&hub::tones(), &i18n::tr("write.no_tone"));
+        self.write_style.update(cx, |s, cx| {
+            s.set_items(style_items, window, cx);
+            s.set_selected_value(&style, window, cx);
+        });
+        self.write_tone.update(cx, |s, cx| {
+            s.set_items(tone_items, window, cx);
+            s.set_selected_value(&tone, window, cx);
+        });
+        self.ui_lang.update(cx, |s, cx| s.set_selected_value(&ui_lang, window, cx));
+        let _ = (STYLE_KEYS, TONE_KEYS);
     }
 
     fn language_chosen(&mut self, kind: ListKind, code: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -706,7 +756,7 @@ impl MainView {
         self.error = None;
         if !hub(cx).signed_in {
             hub_mut(cx).after_sign_in = Some(Owner::Main);
-            self.error = Some(("Войдите в аккаунт DeepL, чтобы переводить. Текст переведётся сразу после входа.".into(), true));
+            self.error = Some((i18n::tr("problem.sign_in_main_body"), true));
             cx.notify();
             return;
         }
@@ -728,7 +778,7 @@ impl MainView {
             None => format!("→ {} · {}", lang::name(&target), seconds(millis)),
         };
         if formality_lost {
-            status.push_str(" · форма обращения не учтена на бесплатном тарифе");
+            status.push_str(&i18n::tr("tr.formality_free_note"));
         }
         self.status = status;
         self.detected = detected.clone();
@@ -824,7 +874,7 @@ impl MainView {
         self.write_error = None;
         if !hub(cx).signed_in {
             hub_mut(cx).after_sign_in = Some(Owner::Write);
-            self.write_error = Some(("Войдите в аккаунт DeepL, чтобы пользоваться DeepL Write.".into(), true));
+            self.write_error = Some((i18n::tr("problem.sign_in_write_body"), true));
             cx.notify();
             return;
         }
@@ -843,13 +893,14 @@ impl MainView {
         self.write_highlights = diff::changed_ranges(&self.write_source, &text);
         self.write_result = text.clone();
         let changed = diff::count_changed(&self.write_source, &text);
+        let time = seconds(millis);
         let label = if changed == 0 {
-            format!("{} · ошибок не найдено", seconds(millis))
+            i18n::fmt1("write.no_errors", &time)
         } else {
-            format!("{} · изменено {changed} {}", seconds(millis), plural(changed, "слово", "слова", "слов"))
+            i18n::fmt2("write.changed_n", &time, &i18n::count_words(changed))
         };
         self.write_status = match detected.as_deref() {
-            Some(code) => format!("Распознано: {} · {label}", lang::name(code)),
+            Some(code) => format!("{} · {label}", i18n::fmt1("write.detected", &lang::name(code))),
             None => label,
         };
         let kind = if self.write_mode == 0 { "correct" } else { "rephrase" };
@@ -868,7 +919,7 @@ impl MainView {
                 self.open(if image { 2 } else { 3 }, window, cx);
                 self.translate_file(path, image, cx);
             } else {
-                self.toast("Такой тип файла DeepL не переводит", cx);
+                self.toast(&i18n::tr("toast.unsupported_file"), cx);
             }
         }
     }
@@ -882,7 +933,7 @@ impl MainView {
 
     fn translate_file(&mut self, path: PathBuf, image: bool, cx: &mut Context<Self>) {
         if !hub(cx).signed_in {
-            self.toast("Сначала войдите в аккаунт DeepL", cx);
+            self.toast(&i18n::tr("toast.sign_in_first"), cx);
             self.section = 5;
             self.page = SETTINGS_PAGE;
             return;
@@ -922,12 +973,12 @@ impl MainView {
                     DocState::Done { path } if shell::is_image(path) => path.clone(),
                     _ => f.path.clone(),
                 });
-                self.toast("Изображение переведено", cx);
+                self.toast(&i18n::tr("toast.image_done"), cx);
             } else {
-                self.toast("Файл переведён", cx);
+                self.toast(&i18n::tr("toast.file_done"), cx);
             }
         } else if failed {
-            self.toast(if image { "Изображение не переведено" } else { "Файл не переведён" }, cx);
+            self.toast(&i18n::tr(if image { "toast.image_failed" } else { "toast.file_failed" }), cx);
         }
         cx.notify();
     }
@@ -972,7 +1023,7 @@ impl MainView {
             self.source.update(cx, |s, cx| s.set_value(entry.source.clone(), window, cx));
             self.chars = entry.source.chars().count();
             self.show_result(&entry.result.clone(), window, cx);
-            self.status = format!("Из истории · {} → {}", lang::name(&entry.from), lang::name(&entry.to));
+            self.status = i18n::fmt2("history.from_history_pair", &lang::name(&entry.from), &lang::name(&entry.to));
             // The entry's own source language, so that swapping turns this very pair around.
             self.detected = (!entry.from.is_empty()).then(|| entry.from.clone());
             let s = &hub(cx).settings;
@@ -984,7 +1035,7 @@ impl MainView {
             self.write_highlights = diff::changed_ranges(&entry.source, &entry.result);
             self.write_source = entry.source;
             self.write_result = entry.result;
-            self.write_status = "Из истории".into();
+            self.write_status = i18n::tr("history.from_history");
             self.write_mode = if entry.kind == "correct" { 0 } else { 1 };
         }
         cx.notify();
@@ -1049,7 +1100,7 @@ impl MainView {
         }
         self.recording = None;
         self.changed(cx);
-        self.toast(&format!("Сочетание {} сохранено", hotkey.label()), cx);
+        self.toast(&i18n::fmt1("toast.hotkey_saved", &hotkey.label()), cx);
     }
 
     // ------------------------------------------------------------ self-test
@@ -1058,18 +1109,18 @@ impl MainView {
         let source = "The meeting was moved to Monday morning. Please send me the report before Friday.";
         self.source.update(cx, |s, cx| s.set_value(source, window, cx));
         self.chars = source.chars().count();
-        self.show_result("Встреча перенесена на утро понедельника. Пожалуйста, пришлите мне отчёт до пятницы.", window, cx);
-        self.status = "английский → русский · 0,41 с".into();
+        self.show_result("Das Treffen wurde auf Montagmorgen verschoben. Bitte senden Sie mir den Bericht vor Freitag.", window, cx);
+        self.status = format!("{} → {} · {}", lang::name("EN"), lang::name("DE"), seconds(410));
         self.detected = Some("EN".into());
         let before = "Their going to the office tomorow, but they has not sent the report yet.";
         self.write_input.update(cx, |s, cx| s.set_value(before, window, cx));
         self.write_source = before.into();
         self.write_result = "They're going to the office tomorrow, but they haven't sent the report yet.".into();
         self.write_highlights = diff::changed_ranges(&self.write_source, &self.write_result);
-        self.write_status = "Распознано: английский (американский) · 0,62 с · изменено 4 слова".into();
+        self.write_status = format!("{} · {}", i18n::fmt1("write.detected", &lang::name("EN-US")), i18n::fmt2("write.changed_n", &seconds(620), &i18n::count_words(4)));
         self.files = vec![
-            FileJob { id: 9001, path: "C:\\Документы\\Договор поставки.docx".into(), target: "EN-US".into(), state: DocState::Done { path: "C:\\Документы\\Договор поставки EN-US.docx".into() }, image: false, text: None, added: std::time::Instant::now() },
-            FileJob { id: 9002, path: "C:\\Документы\\Презентация.pptx".into(), target: "DE".into(), state: DocState::Working { label: "Перевожу".into(), seconds_left: Some(12) }, image: false, text: None, added: std::time::Instant::now() },
+            FileJob { id: 9001, path: "C:\\Documents\\Supply_Agreement.docx".into(), target: "DE".into(), state: DocState::Done { path: "C:\\Documents\\Supply_Agreement (DE).docx".into() }, image: false, text: None, added: std::time::Instant::now() },
+            FileJob { id: 9002, path: "C:\\Documents\\Presentation_Q4.pptx".into(), target: "FR".into(), state: DocState::Working { label: i18n::tr("status.translating"), seconds_left: Some(12) }, image: false, text: None, added: std::time::Instant::now() },
         ];
         cx.notify();
     }
@@ -1106,28 +1157,43 @@ impl MainView {
     fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let signed_in = hub(cx).signed_in;
-        let tabs = PAGES.iter().enumerate().map(|(i, (icon, label))| {
-            tab(ElementId::NamedInteger("main-tab".into(), i as u64), label, icon, self.page == i, 32., TabType::Title, p)
-                // Kit's title bar is a drag area from end to end: a tab covers it (occlude), so that
-                // Windows is told «client» there and a press on a tab is a click, never a window move.
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(i, window, cx)))
-        });
-        TitleBar::new().h(px(45.)).pl(px(8.)).child(
+        let tabs: Vec<_> = pages()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (icon, label))| {
+                tab(ElementId::NamedInteger("main-tab".into(), i as u64), &label, icon, self.page == i, 30., TabType::Title, p)
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(i, window, cx)))
+            })
+            .collect();
+        let menu_tip = i18n::tr("menu.tooltip");
+        let settings_tip = i18n::tr("menu.settings");
+        let account_tip = i18n::tr("menu.account");
+        TitleBar::new().h(px(48.)).pl(px(8.)).child(
             h_flex()
                 .h_full()
                 .w_full()
                 .gap(px(4.))
-                // The drag area is covered by a wrapper: on the button itself, occlude would also hide the press
-                // from the menu's own trigger around it, and the menu would never open.
-                .child(div().occlude().child(icon_button("main-menu", "menu", "Меню").dropdown_menu(main_menu)))
-                .child(div().w(px(8.)))
-                .children(tabs)
+                .items_center()
+                .child(div().occlude().child(icon_button("main-menu", "menu", menu_tip).dropdown_menu(main_menu)))
+                .child(img("app/logo.png").size(px(22.)).rounded(px(5.)).mx(px(4.)))
+                .child(
+                    h_flex()
+                        .occlude()
+                        .flex_none()
+                        .p(px(3.))
+                        .gap(px(2.))
+                        .rounded(px(10.))
+                        .bg(p.window)
+                        .border_1()
+                        .border_color(p.border)
+                        .children(tabs),
+                )
                 .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
                 .when(signed_in, |this| {
-                    this.child(icon_button("main-settings", "settings", "Настройки").occlude().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open(SETTINGS_PAGE, window, cx))))
-                        .child(div().w(px(8.)))
+                    this.child(icon_button("main-settings", "settings", settings_tip).occlude().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open(SETTINGS_PAGE, window, cx))))
+                        .child(div().w(px(6.)))
                         .child(
                             div()
                                 .id("avatar")
@@ -1141,19 +1207,18 @@ impl MainView {
                                 .items_center()
                                 .justify_center()
                                 .child(ico("user").size(px(18.)).text_color(p.on_accent))
-                                .tooltip(|window, cx| Tooltip::new("Аккаунт DeepL").build(window, cx))
+                                .tooltip(move |window, cx| Tooltip::new(account_tip.clone()).build(window, cx))
                                 .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_settings(ACCOUNT_SECTION, window, cx))),
                         )
                         .child(div().w(px(8.)))
                 })
                 .when(!signed_in && !self.page_asks_sign_in(), |this| {
-                    this.child(button("sign-in", "Войти").primary().occlude().on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::start_sign_in(cx)))).child(div().w(px(8.)))
+                    this.child(button("sign-in", i18n::tr("btn.sign_in")).primary().occlude().on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::start_sign_in(cx)))).child(div().w(px(8.)))
                 }),
         )
     }
 
-    /// A language as DeepL's translator shows it: semibold 15 with a chevron, no frame.
     fn lang_select(&self, state: &Entity<LangSelect>, right: bool, width: f32) -> Select<LangDelegate> {
         Select::new(state)
             .appearance(false)
@@ -1165,11 +1230,11 @@ impl MainView {
             .when(right, |s| s.text_right())
             .menu_width(px(300.))
             .menu_max_h(px(450.))
-            .search_placeholder("Найти язык")
+            .search_placeholder(i18n::tr("lang.search"))
             .highlight_matches(true)
     }
 
-    /// The 60 px band with the languages in the middle, a line under it.
+    /// The 56 px band with the languages in the middle, a line under it.
     fn lang_bar(&self, center: impl IntoElement, right: Option<AnyElement>, cx: &App) -> impl IntoElement {
         let p = pal(cx);
         v_flex()
@@ -1178,7 +1243,7 @@ impl MainView {
             .child(
                 h_flex()
                     .w_full()
-                    .h(px(60.))
+                    .h(px(56.))
                     .px(px(16.))
                     .child(div().flex_1())
                     .child(center)
@@ -1189,11 +1254,12 @@ impl MainView {
 
     fn swap_square(&self, enabled: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
+        let tip = i18n::tr("lang.swap");
         div()
             .id("swap")
             .size(px(36.))
             .flex_none()
-            .rounded(px(4.))
+            .rounded(px(8.))
             .bg(p.swap)
             .flex()
             .items_center()
@@ -1202,7 +1268,7 @@ impl MainView {
             .when(enabled, |this| {
                 this.hover(|s| s.bg(p.ghost_hover))
                     .active(|s| s.bg(p.ghost_pressed))
-                    .tooltip(|window, cx| Tooltip::new("Поменять языки местами").build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.swap_languages(window, cx)))
             })
     }
@@ -1255,7 +1321,7 @@ impl MainView {
                         .gap(px(6.))
                         .text_size(px(16.))
                         .text_color(p.placeholder)
-                        .child("или выделите текст и нажмите")
+                        .child(i18n::tr("tr.hint_or_press"))
                         .child(webkey("Ctrl", p))
                         .child("+")
                         .child(webkey("C", p))
@@ -1269,7 +1335,9 @@ impl MainView {
                             .px(px(32.))
                             .py(px(22.))
                             .gap(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(p.border)
                             .bg(p.dropbox)
                             .items_center()
                             .cursor_pointer()
@@ -1280,9 +1348,9 @@ impl MainView {
                                     .gap(px(4.))
                                     .text_size(px(16.))
                                     .text_color(p.muted)
-                                    .child("Чтобы перевести")
-                                    .child(div().font_weight(FontWeight::BOLD).child("файл целиком,"))
-                                    .child("перетащите его сюда"),
+                                    .child(i18n::tr("tr.drop_to_translate_1"))
+                                    .child(div().font_weight(FontWeight::BOLD).child(i18n::tr("tr.drop_to_translate_2")))
+                                    .child(i18n::tr("tr.drop_to_translate_3")),
                             )
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_file(false, window, cx))),
                     ),
@@ -1290,14 +1358,14 @@ impl MainView {
             });
 
         let right: AnyElement = if let Some((message, sign_in)) = &self.error {
-            problem(if *sign_in { "Нужен вход" } else { "Текст не удалось перевести" }, message, p, !*sign_in)
+            problem(&i18n::tr(if *sign_in { "problem.need_sign_in" } else { "problem.translate_failed" }), message, p, !*sign_in)
                 .child(h_flex().pt(px(8.)).child(if *sign_in {
-                    button("tr-sign-in", "Войти").primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    button("tr-sign-in", i18n::tr("btn.sign_in")).primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                         hub_mut(cx).after_sign_in = Some(Owner::Main);
                         hub::start_sign_in(cx);
                     }))
                 } else {
-                    button("tr-retry", "Попробовать ещё раз").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.translate(true, window, cx)))
+                    button("tr-retry", i18n::tr("btn.retry")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.translate(true, window, cx)))
                 }))
                 .with_animation("tr-problem", Animation::new(ENTER).with_easing(ease_enter), |el, d| el.opacity(d))
                 .into_any_element()
@@ -1307,8 +1375,8 @@ impl MainView {
                 .items_center()
                 .justify_center()
                 .gap(px(4.))
-                .child(div().text_size(px(16.)).text_color(p.muted).child("Переводите ещё быстрее"))
-                .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Ctrl + C + C в любой программе"))
+                .child(div().text_size(px(16.)).text_color(p.muted).child(i18n::tr("tr.faster_title")))
+                .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("tr.faster_sub")))
                 .into_any_element()
         } else {
             answer_area(
@@ -1324,15 +1392,16 @@ impl MainView {
 
         let status = match (&self.detected, hub(cx).settings.source.as_str()) {
             _ if !self.status.is_empty() => self.status.clone(),
-            (Some(code), "auto") => format!("Определено: {}", lang::name(code)),
+            (Some(code), "auto") => i18n::fmt1("lang.detected", &lang::name(code)),
             _ => String::new(),
         };
         let over = self.chars > CHAR_LIMIT;
+        let formalities = formality_items();
         let formality_label = {
             let current = hub(cx).settings.formality.clone();
-            match FORMALITY.iter().find(|(c, _)| *c == current) {
-                Some((_, label)) if current != "default" => label.to_string(),
-                _ => "Форма обращения".to_string(),
+            match formalities.iter().find(|(c, _)| *c == current) {
+                Some((_, label)) if current != "default" => label.clone(),
+                _ => i18n::tr("tr.formality"),
             }
         };
         v_flex()
@@ -1348,30 +1417,29 @@ impl MainView {
                     .child(div().flex_1().min_w_0().truncate().text_color(p.muted).child(status)),
                 h_flex()
                     .gap(px(4.))
-                    // DeepL's «Форма обращения» under the translation.
                     .child(
                         button("tr-formality", formality_label)
                             .ghost()
-                            .tooltip("Форма обращения")
+                            .tooltip(i18n::tr("tr.formality"))
                             .dropdown_menu(|menu, _, cx| {
                                 let current = hub(cx).settings.formality.clone();
                                 let mut menu = menu.min_w(px(240.));
-                                for (code, label) in FORMALITY {
-                                    menu = menu.item(PopupMenuItem::new(*label).checked(current == *code).on_click(move |_, _, cx| {
+                                for (code, label) in formality_items() {
+                                    menu = menu.item(PopupMenuItem::new(label).checked(current == code).on_click(move |_, _, cx| {
                                         cx.defer(move |cx| hub::with_main(cx, move |v, window, cx| v.set_formality(code, window, cx)));
                                     }));
                                 }
                                 menu
                             }),
                     )
-                    .child(tool_icon("tr-clear", "close", "Очистить").disabled(empty).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    .child(tool_icon("tr-clear", "close", i18n::tr("btn.clear")).disabled(empty).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.source.update(cx, |s, cx| s.set_value("", window, cx));
                         this.source_edited(String::new(), window, cx);
                     })))
-                    .child(tool_icon("tr-copy", if self.copied { "check" } else { "copy" }, "Скопировать перевод").disabled(self.result_text.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(tool_icon("tr-copy", if self.copied { "check" } else { "copy" }, i18n::tr("btn.copy_translation")).disabled(self.result_text.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let text = this.result_text.clone();
                         if hub(cx).copy(&text) {
-                            this.toast("Скопировано", cx);
+                            this.toast(&i18n::tr("toast.copied"), cx);
                             this.flash_copied(cx);
                         }
                     }))),
@@ -1384,8 +1452,9 @@ impl MainView {
         let style_ok = { let l = hub(cx).settings.write_lang.clone(); l == "auto" || lang::STYLE_LANGUAGES.contains(&l.as_str()) };
         let empty = self.write_input.read(cx).value().is_empty();
         let center = h_flex().gap(px(12.)).child(self.lang_select(&self.write_lang, true, 250.)).child(self.swap_square(false, cx));
-        let modes = h_flex().gap(px(4.)).children([("Исправить", "spell"), ("Улучшить", "sparkle")].into_iter().enumerate().map(|(i, (label, icon))| {
-            tab(ElementId::NamedInteger("w-mode".into(), i as u64), label, icon, self.write_mode == i, 32., TabType::Ui, p).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let mode_defs = [(i18n::tr("write.correct"), "spell"), (i18n::tr("write.improve"), "sparkle")];
+        let modes = h_flex().gap(px(4.)).children(mode_defs.into_iter().enumerate().map(|(i, (label, icon))| {
+            tab(ElementId::NamedInteger("w-mode".into(), i as u64), &label, icon, self.write_mode == i, 32., TabType::Ui, p).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.write_mode = i;
                 this.write_run(window, cx);
             }))
@@ -1411,20 +1480,20 @@ impl MainView {
                         .text_size(px(16.))
                         .line_height(px(24.))
                         .text_color(p.placeholder)
-                        .child("DeepL Rust исправит ошибки или перепишет текст в выбранном стиле и тоне. Изменения будут выделены зелёным."),
+                        .child(i18n::tr("write.hint")),
                 )
             });
 
         let highlight = HighlightStyle { color: Some(p.change), background_color: Some(p.change_soft), ..Default::default() };
         let right: AnyElement = if let Some((message, sign_in)) = &self.write_error {
-            problem(if *sign_in { "Нужен вход" } else { "Текст не удалось улучшить" }, message, p, !*sign_in)
+            problem(&i18n::tr(if *sign_in { "problem.need_sign_in" } else { "problem.write_failed" }), message, p, !*sign_in)
                 .child(h_flex().pt(px(8.)).child(if *sign_in {
-                    button("w-sign-in", "Войти").primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    button("w-sign-in", i18n::tr("btn.sign_in")).primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                         hub_mut(cx).after_sign_in = Some(Owner::Write);
                         hub::start_sign_in(cx);
                     }))
                 } else {
-                    button("w-retry", "Попробовать ещё раз").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.write_run(window, cx)))
+                    button("w-retry", i18n::tr("btn.retry")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.write_run(window, cx)))
                 }))
                 .with_animation("w-problem", Animation::new(ENTER).with_easing(ease_enter), |el, d| el.opacity(d))
                 .into_any_element()
@@ -1448,7 +1517,7 @@ impl MainView {
             .into_any_element()
         };
 
-        let style_select = |state: &Entity<ChoiceSelect>, prefix: &'static str| {
+        let style_select = |state: &Entity<ChoiceSelect>, prefix: String| {
             div().w(px(195.)).flex_none().child(
                 Select::new(state).appearance(false).w_full().h(px(36.)).px(px(10.)).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).title_prefix(prefix).menu_width(px(220.))
             )
@@ -1461,26 +1530,29 @@ impl MainView {
                 h_flex()
                     .w_full()
                     .gap(px(8.))
-                    .when(style_ok && self.write_mode == 1, |this| this.child(style_select(&self.write_style, "Стиль: ")).child(style_select(&self.write_tone, "Тон: ")))
+                    .when(style_ok && self.write_mode == 1, |this| {
+                        this.child(style_select(&self.write_style, i18n::tr("write.style_prefix")))
+                            .child(style_select(&self.write_tone, i18n::tr("write.tone_prefix")))
+                    })
                     .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).text_color(p.muted).child(self.write_status.clone())),
                 h_flex()
                     .gap(px(4.))
-                    .child(tool_icon("w-use", "replace", "Заменить текст слева улучшенным").disabled(self.write_result.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    .child(tool_icon("w-use", "replace", i18n::tr("write.use_improved")).disabled(self.write_result.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let text = this.write_result.clone();
                         this.write_input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
                         this.write_source = text;
                         this.write_highlights = diff::changed_ranges(&this.write_source, &this.write_result);
                         cx.notify();
                     })))
-                    .child(tool_icon("w-copy", if self.write_copied { "check" } else { "copy" }, "Скопировать").disabled(self.write_result.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(tool_icon("w-copy", if self.write_copied { "check" } else { "copy" }, i18n::tr("btn.copy")).disabled(self.write_result.is_empty()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let text = this.write_result.clone();
                         if hub(cx).copy(&text) {
-                            this.toast("Скопировано", cx);
+                            this.toast(&i18n::tr("toast.copied"), cx);
                             this.flash_write_copied(cx);
                         }
                     })))
                     .child(div().w(px(8.)))
-                    .child(button("w-run", "Улучшить").primary().icon(ico("write")).disabled(empty).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.write_run(window, cx)))),
+                    .child(button("w-run", i18n::tr("write.improve")).primary().icon(ico("write")).disabled(empty).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.write_run(window, cx)))),
                 cx,
             ))
     }
@@ -1493,22 +1565,24 @@ impl MainView {
             .filter(|f| f.image == image)
             .map(|f| {
                 let (label, working, done, failed) = match &f.state {
-                    DocState::Uploading => ("Загружаю в DeepL…".to_string(), true, false, false),
+                    DocState::Uploading => (i18n::tr("files.uploading"), true, false, false),
                     DocState::Working { label, seconds_left } => (
                         match seconds_left {
-                            Some(s) if *s > 0 => format!("{label}… осталось около {s} с"),
+                            Some(s) if *s > 0 => i18n::fmt2("files.eta", label, &s.to_string()),
                             _ => format!("{label}…"),
                         },
                         true,
                         false,
                         false,
                     ),
-                    DocState::Downloading => ("Скачиваю перевод…".to_string(), true, false, false),
-                    DocState::Done { path } => (format!("Готово: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("")), false, true, false),
+                    DocState::Downloading => (i18n::tr("files.downloading"), true, false, false),
+                    DocState::Done { path } => (i18n::fmt1("files.done", path.file_name().and_then(|n| n.to_str()).unwrap_or("")), false, true, false),
                     DocState::Failed(message) => (message.clone(), false, false, true),
                 };
                 let id = f.id;
                 let name = f.path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                let by_deepl_tip = i18n::tr("files.by_deepl_tip");
+                let no_text_msg = worker::no_text_in_picture();
                 // A picture or a text file translated as text shows its translation right here.
                 let translated = f.text.clone().filter(|_| done).map(|(source, text)| {
                     let copied = text.clone();
@@ -1530,12 +1604,12 @@ impl MainView {
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .child(button(ElementId::NamedInteger("file-copy".into(), id), "Скопировать перевод").icon(ico("copy")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                .child(button(ElementId::NamedInteger("file-copy".into(), id), i18n::tr("btn.copy_translation")).icon(ico("copy")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     if hub(cx).copy(&copied) {
-                                        this.toast("Скопировано", cx);
+                                        this.toast(&i18n::tr("toast.copied"), cx);
                                     }
                                 })))
-                                .child(button(ElementId::NamedInteger("file-edit".into(), id), "Открыть в переводчике").icon(ico("app-edit")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                .child(button(ElementId::NamedInteger("file-edit".into(), id), i18n::tr("btn.open_in_translator")).icon(ico("app-edit")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     this.translate_text(source.clone(), Some(text.clone()), window, cx);
                                 }))),
                         )
@@ -1543,41 +1617,41 @@ impl MainView {
                 let row = v_flex()
                     .w_full()
                     .px(px(16.))
-                    .py(px(10.))
-                    .rounded(px(8.))
+                    .py(px(12.))
+                    .rounded(px(10.))
                     .border_1()
-                    .border_color(p.line)
-                    .bg(p.page)
+                    .border_color(p.border)
+                    .bg(p.surface)
                     .child(
-                h_flex()
-                    .w_full()
-                    .gap(px(12.))
-                    .child(ico(if image { "photo" } else { "file" }).size(px(20.)).text_color(p.muted))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).truncate().child(name))
+                        h_flex()
+                            .w_full()
+                            .gap(px(12.))
+                            .child(ico(if image { "photo" } else { "file" }).size(px(20.)).text_color(p.muted))
                             .child(
-                                div()
-                                    .text_size(px(14.))
-                                    .text_color(if failed { p.danger } else if done { p.success } else { p.muted })
-                                    .child(format!("{} · {label}", lang::name(&f.target))),
-                            ),
-                    )
-                    .when(working, |this| this.child(Spinner::new().with_size(px(18.)).color(p.accent)))
-                    .when(matches!(&f.state, DocState::Failed(m) if m == worker::NO_TEXT_IN_PICTURE), |this| {
-                        this.child(
-                            button(ElementId::NamedInteger("by-deepl".into(), id), "Перевести через DeepL")
-                                .tooltip("DeepL распознает и переведёт картинку сам. Это тратит лимит вашего тарифа на файлы.")
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_to_deepl(id, cx))),
-                        )
-                    })
-                    .when(done, |this| {
-                        this.child(button(ElementId::NamedInteger("open".into(), id), "Открыть").icon(ico("open")).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.file_action(id, false))))
-                            .child(tool_icon(ElementId::NamedInteger("folder".into(), id), "folder", "Показать в папке").on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.file_action(id, true))))
-                    }),
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(px(2.))
+                                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).truncate().child(name))
+                                    .child(
+                                        div()
+                                            .text_size(px(14.))
+                                            .text_color(if failed { p.danger } else if done { p.success } else { p.muted })
+                                            .child(format!("{} · {label}", lang::name(&f.target))),
+                                    ),
+                            )
+                            .when(working, |this| this.child(Spinner::new().with_size(px(18.)).color(p.accent)))
+                            .when(matches!(&f.state, DocState::Failed(m) if *m == no_text_msg), |this| {
+                                this.child(
+                                    button(ElementId::NamedInteger("by-deepl".into(), id), i18n::tr("files.by_deepl"))
+                                        .tooltip(by_deepl_tip.clone())
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_to_deepl(id, cx))),
+                                )
+                            })
+                            .when(done, |this| {
+                                this.child(button(ElementId::NamedInteger("open".into(), id), i18n::tr("btn.open")).icon(ico("open")).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.file_action(id, false))))
+                                    .child(tool_icon(ElementId::NamedInteger("folder".into(), id), "folder", i18n::tr("btn.show_in_folder")).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.file_action(id, true))))
+                            }),
                     )
                     .children(translated);
                 new_row(row, f.added, id)
@@ -1586,24 +1660,21 @@ impl MainView {
         v_flex().w_full().gap(px(8.)).children(rows)
     }
 
-    /// «Определить язык → <язык>»: DeepL detects the language of a file by itself.
     fn file_langs(&self, image: bool, cx: &App) -> impl IntoElement {
         let p = pal(cx);
         h_flex()
             .gap(px(12.))
-            .child(div().px(px(10.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Определить язык"))
+            .child(div().px(px(10.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("lang.detect")))
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.placeholder).child("→"))
             .child(self.lang_select(if image { &self.image_lang } else { &self.file_lang }, false, 250.))
     }
 
-    /// DeepL's Images tab: the languages at the left, a dark drop box with «Загрузить изображение»
-    /// and «Снимок текста на экране».
     fn images_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let langs = self.file_langs(true, cx);
         v_flex()
             .size_full()
-            .child(v_flex().w_full().flex_none().child(h_flex().w_full().h(px(60.)).px(px(16.)).child(langs)).child(hline(p)))
+            .child(v_flex().w_full().flex_none().child(h_flex().w_full().h(px(56.)).px(px(16.)).child(langs)).child(hline(p)))
             .child(
                 v_flex()
                     .id("images-scroll")
@@ -1617,8 +1688,10 @@ impl MainView {
                             .id("drop-image")
                             .w_full()
                             .flex_none()
-                            .h(px(420.))
-                            .rounded(px(8.))
+                            .h(px(400.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(p.border)
                             .bg(p.dropbox)
                             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.active))
                             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.files_given(paths.paths().to_vec(), window, cx)))
@@ -1626,11 +1699,11 @@ impl MainView {
                             .justify_center()
                             .gap(px(14.))
                             .child(ico("photo").size(px(44.)).text_color(p.text))
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Перетащите изображение"))
+                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("images.drop")))
                             .child(div().w(px(270.)).h(px(1.)).bg(p.line))
-                            .child(button("upload-image", "Загрузить изображение").primary().w(px(312.)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_file(true, window, cx))))
-                            .child(button("capture-screen", "Снимок текста на экране").icon(ico("scan")).w(px(312.)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::screen_capture(cx))))
-                            .child(div().text_size(px(14.)).text_color(p.muted).child("PNG или JPEG до 3 МБ")),
+                            .child(button("upload-image", i18n::tr("images.upload")).primary().w(px(312.)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_file(true, window, cx))))
+                            .child(button("capture-screen", i18n::tr("images.capture")).icon(ico("scan")).w(px(312.)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::screen_capture(cx))))
+                            .child(div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("images.formats"))),
                     )
                     .when_some(self.preview.clone(), |this, path| {
                         this.child(rise(
@@ -1639,7 +1712,7 @@ impl MainView {
                                 .flex_none()
                                 .justify_center()
                                 .p(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(10.))
                                 .border_1()
                                 .border_color(p.line)
                                 .child(img(path).max_h(px(320.)).object_fit(ObjectFit::Contain)),
@@ -1651,11 +1724,10 @@ impl MainView {
             )
     }
 
-    /// DeepL's Files tab: coloured file type badges, «Перетащите файлы сюда или», a white button.
     fn files_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let center = self.file_langs(false, cx);
-        let (fill, fill_hover, ink) = if p.dark { (rgb(0xffffff).into(), rgb(0xe5e5e5).into(), rgb(0x191919).into()) } else { (p.accent, p.accent_hover, gpui_kit::white()) };
+        let (fill, fill_hover, ink) = if p.dark { (rgb(0xffffff).into(), rgb(0xe5e5e5).into(), rgb(0x141416).into()) } else { (p.accent, p.accent_hover, gpui_kit::white()) };
         let pick: Hsla = fill;
         v_flex()
             .size_full()
@@ -1674,31 +1746,34 @@ impl MainView {
                             .w_full()
                             .flex_none()
                             .h(px(330.))
-                            .rounded(px(8.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.dropbox)
                             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.active))
                             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.files_given(paths.paths().to_vec(), window, cx)))
                             .items_center()
                             .justify_center()
                             .gap(px(18.))
                             .child(badges(&[("pdf", 0xe5533d), ("docx", 0x2b7cd3), ("pptx", 0xd35230), ("xlsx", 0x1e7e45), ("txt", 0x6f6f6f)], 10.))
-                            .child(div().text_size(px(24.)).text_color(p.text).child("Перетащите файлы сюда или"))
+                            .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("files.drop")))
                             .child(
                                 div()
                                     .id("pick-file")
-                                    .h(px(48.))
+                                    .h(px(46.))
                                     .px(px(20.))
                                     .flex()
                                     .items_center()
                                     .rounded(px(8.))
                                     .bg(pick)
                                     .hover(move |s| s.bg(fill_hover))
-                                    .text_size(px(16.))
+                                    .text_size(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ink)
-                                    .child("Выбрать на компьютере")
+                                    .child(i18n::tr("files.browse"))
                                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_file(false, window, cx))),
                             )
-                            .child(div().text_size(px(14.)).text_color(p.muted).child("Поддерживаемые форматы: DOCX, PPTX, XLSX, PDF, HTML, TXT и другие")),
+                            .child(div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("files.formats"))),
                     )
                     .child(self.job_list(false, cx)),
             )
@@ -1718,8 +1793,6 @@ impl MainView {
         }
     }
 
-    /// «Очистить» arms the button; the second press, now red and naming what goes, wipes the
-    /// history. Starred entries stay, as they always have, and the button says so.
     fn clear_history(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let (gone, kept) = {
             let entries = hub(cx).history.entries();
@@ -1727,21 +1800,21 @@ impl MainView {
             (entries.len() - kept, kept)
         };
         if !self.clear_armed || gone == 0 {
-            return button(id, "Очистить")
+            return button(id, i18n::tr("btn.clear"))
                 .icon(ico("trash"))
                 .disabled(gone == 0)
-                .tooltip(if kept > 0 { "Избранное останется" } else { "Удалить всю историю" })
+                .tooltip(i18n::tr(if kept > 0 { "history.keep_starred_tip" } else { "history.clear_all_tip" }))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.clear_armed = true;
                     cx.notify();
                 }))
                 .into_any_element();
         }
-        let what = format!("Удалить {gone} {}", plural(gone, "запись", "записи", "записей"));
-        let done = if kept > 0 { format!("История очищена, в избранном осталось {kept}") } else { "История очищена".to_string() };
+        let what = i18n::fmt1("history.delete_n", &gone.to_string());
+        let done = if kept > 0 { i18n::fmt1("history.cleared_kept", &kept.to_string()) } else { i18n::tr("history.cleared") };
         h_flex()
             .gap(px(8.))
-            .child(button("clear-cancel", "Отмена").ghost().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(button("clear-cancel", i18n::tr("btn.cancel")).ghost().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.clear_armed = false;
                 cx.notify();
             })))
@@ -1765,137 +1838,166 @@ impl MainView {
         };
         let saved_total = hub(cx).history.entries().iter().filter(|e| e.starred).count();
         let shown = entries.len();
+        let star_remove_tip = i18n::tr("history.star_remove");
+        let star_add_tip = i18n::tr("history.star_add");
+        let copy_tip = i18n::tr("btn.copy_result");
+        let del_tip = i18n::tr("history.delete");
         let rows = entries.into_iter().map(|e| {
             let id = e.id;
+            let result_copy = e.result.clone();
             let langs = match e.kind.as_str() {
-                "correct" => "Исправление".to_string(),
-                "rephrase" => "Улучшение".to_string(),
+                "correct" => i18n::tr("history.kind_correct"),
+                "rephrase" => i18n::tr("history.kind_rephrase"),
                 _ => format!("{} → {}", if e.from.is_empty() { "?".to_string() } else { lang::name(&e.from) }, lang::name(&e.to)),
             };
+            let meta = format!(
+                "{langs} · {} · {}",
+                util::ago(e.time, now),
+                i18n::fmt1("history.chars", &e.source.chars().count().to_string()),
+            );
             v_flex()
+                .id(ElementId::NamedInteger("history".into(), id))
                 .w_full()
+                .gap(px(6.))
+                .px(px(18.))
+                .py(px(14.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(p.border)
+                .bg(p.surface)
+                .hover(|s| s.bg(p.basic_hover))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_history(id, window, cx)))
                 .child(
-                    v_flex()
-                        .id(ElementId::NamedInteger("history".into(), id))
-                        .w_full()
-                        .gap(px(6.))
-                        .px(px(32.))
-                        .py(px(16.))
-                        .hover(|s| s.bg(p.ghost_hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_history(id, window, cx)))
+                    h_flex()
+                        .gap(px(4.))
+                        .child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(p.muted).child(meta))
                         .child(
-                            h_flex()
-                                .gap(px(6.))
-                                .child(div().flex_1().text_size(px(12.)).text_color(p.muted).child(format!("{langs} · {} · Количество символов: {}", util::ago(e.time, now), e.source.chars().count())))
-                                .child(
-                                    tool_icon(ElementId::NamedInteger("star".into(), id), if e.starred { "star-filled" } else { "star" }, if e.starred { "Убрать из избранного" } else { "В избранное" })
-                                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            hub_mut(cx).history.toggle_star(id);
-                                            hub::history_changed(cx);
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(tool_icon(ElementId::NamedInteger("del".into(), id), "trash", "Удалить").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            tool_icon(ElementId::NamedInteger("hcopy".into(), id), "copy", copy_tip.clone())
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
-                                    hub_mut(cx).history.remove(id);
+                                    if hub(cx).copy(&result_copy) {
+                                        this.toast(&i18n::tr("toast.copied"), cx);
+                                    }
+                                })),
+                        )
+                        .child(
+                            tool_icon(ElementId::NamedInteger("star".into(), id), if e.starred { "star-filled" } else { "star" }, if e.starred { star_remove_tip.clone() } else { star_add_tip.clone() })
+                                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    hub_mut(cx).history.toggle_star(id);
                                     hub::history_changed(cx);
                                     cx.notify();
-                                }))),
+                                })),
                         )
-                        .child(div().text_size(px(16.)).line_height(px(24.)).text_color(p.text).child(snippet(&e.source, 220)))
-                        .child(div().text_size(px(16.)).line_height(px(24.)).text_color(p.muted).child(snippet(&e.result, 220))),
+                        .child(tool_icon(ElementId::NamedInteger("del".into(), id), "trash", del_tip.clone()).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            hub_mut(cx).history.remove(id);
+                            hub::history_changed(cx);
+                            cx.notify();
+                        }))),
                 )
-                .child(hline(p))
+                .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::MEDIUM).text_color(p.text).child(snippet(&e.source, 220)))
+                .child(div().text_size(px(15.)).line_height(px(22.)).text_color(p.muted).child(snippet(&e.result, 220)))
         }).collect::<Vec<_>>();
         let empty: Option<AnyElement> = if self.saved_only && saved_total == 0 {
-            Some(problem("Пока ничего не сохранено", "Нажмите на звёздочку у перевода, чтобы сохранить его и в любой момент использовать снова.", p, false).h(px(240.)).into_any_element())
+            Some(problem(&i18n::tr("history.nothing_saved"), &i18n::tr("history.nothing_saved_sub"), p, false).h(px(240.)).into_any_element())
         } else if !enabled && !self.saved_only {
             Some(
-                problem("История выключена", "DeepL Rust не сохраняет переводы. Их можно хранить только на этом компьютере.", p, false)
+                problem(&i18n::tr("history.off_title"), &i18n::tr("history.off_sub"), p, false)
                     .h(px(240.))
-                    .child(h_flex().pt(px(8.)).child(button("history-on", "Включить историю").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(h_flex().pt(px(8.)).child(button("history-on", i18n::tr("history.enable_btn")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         hub_mut(cx).settings.history = true;
                         this.changed(cx);
                     }))))
                     .into_any_element(),
             )
         } else if total == 0 {
-            Some(problem("История пуста", "Здесь появятся ваши переводы и улучшенные тексты.", p, false).h(px(240.)).into_any_element())
+            Some(problem(&i18n::tr("history.empty_title"), &i18n::tr("history.empty_sub"), p, false).h(px(240.)).into_any_element())
         } else if shown == 0 {
-            Some(problem("Ничего не найдено", "Проверьте написание или поищите по другому слову.", p, false).h(px(240.)).into_any_element())
+            Some(problem(&i18n::tr("history.no_matches_title"), &i18n::tr("history.no_matches_sub"), p, false).h(px(240.)).into_any_element())
         } else {
             None
         };
         let clear = self.clear_history("history-clear", cx);
+        let hist_tab = i18n::tr("tab.history");
+        let saved_tab = i18n::tr("tab.saved");
         v_flex()
             .size_full()
+            .bg(p.window)
             .child(
                 v_flex()
                     .w_full()
                     .flex_none()
+                    .bg(p.page)
                     .child(
                         h_flex()
                             .w_full()
-                            .h(px(60.))
-                            .px(px(32.))
+                            .h(px(56.))
+                            .px(px(24.))
                             .gap(px(12.))
                             .child(
                                 h_flex()
                                     .gap(px(4.))
-                                    .child(tab("hist-all", "История", "history", !self.saved_only, 32., TabType::Ui, p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    .child(tab("hist-all", &hist_tab, "history", !self.saved_only, 32., TabType::Ui, p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                         this.saved_only = false;
                                         cx.notify();
                                     })))
-                                    .child(tab("hist-saved", "Сохраненное", "star", self.saved_only, 32., TabType::Ui, p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    .child(tab("hist-saved", &saved_tab, "star", self.saved_only, 32., TabType::Ui, p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                         this.saved_only = true;
                                         this.clear_armed = false;
                                         cx.notify();
                                     }))),
                             )
                             .child(div().text_size(px(14.)).text_color(p.muted).child(if self.saved_only {
-                                format!("{saved_total} {}", plural(saved_total, "перевод", "перевода", "переводов"))
+                                i18n::count_saved(saved_total)
                             } else {
-                                format!("{total} {}", plural(total, "запись", "записи", "записей"))
+                                i18n::count_entries(total)
                             }))
                             .child(div().flex_1())
                             .child(div().w(px(260.)).child(Input::new(&self.history_search).cleanable(true)))
                             .child(if self.saved_only {
-                                button("saved-export", "Экспорт").icon(ico("export")).disabled(saved_total == 0).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_saved(cx))).into_any_element()
+                                button("saved-export", i18n::tr("btn.export")).icon(ico("export")).disabled(saved_total == 0).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_saved(cx))).into_any_element()
                             } else {
                                 clear
                             }),
                     )
                     .child(hline(p)),
             )
-            .child(div().flex_1().min_h_0().w_full().child(arrive(v_flex().id("history-list").size_full().overflow_y_scroll().children(rows).children(empty), &self.history_changes, self.saved_only, "history-view", 4.)))
+            .child(div().flex_1().min_h_0().w_full().child(arrive(v_flex().id("history-list").size_full().overflow_y_scroll().p(px(24.)).gap(px(10.)).children(rows).children(empty), &self.history_changes, self.saved_only, "history-view", 4.)))
     }
 
     fn settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
-        let nav = SECTIONS.iter().enumerate().map(|(i, label)| {
-            let on = self.section == i;
-            h_flex()
-                .id(ElementId::NamedInteger("section".into(), i as u64))
-                .w_full()
-                .h(px(36.))
-                .px(px(12.))
-                .rounded(px(4.))
-                .border_1()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .when(on, |d| d.bg(p.active).border_color(p.accent).text_color(p.active_text))
-                .when(!on, |d| d.border_color(gpui_kit::transparent_black()).text_color(p.text).hover(|s| s.bg(p.ghost_hover)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.section = i;
-                    this.recording = None;
-                    this.clear_armed = false;
-                    this.reset_armed = false;
-                    this.section_shown();
-                    cx.notify();
-                }))
-                .child(label.to_string())
-        }).collect::<Vec<_>>();
+        let nav = section_defs()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (icon, label))| {
+                let on = self.section == i;
+                let ink = if on { p.active_text } else { p.text };
+                h_flex()
+                    .id(ElementId::NamedInteger("section".into(), i as u64))
+                    .w_full()
+                    .h(px(38.))
+                    .px(px(12.))
+                    .gap(px(10.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(on, |d| d.bg(p.active).border_color(p.accent.opacity(0.45)).text_color(p.active_text))
+                    .when(!on, |d| d.border_color(gpui_kit::transparent_black()).text_color(p.text).hover(|s| s.bg(p.ghost_hover)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.section = i;
+                        this.recording = None;
+                        this.clear_armed = false;
+                        this.reset_armed = false;
+                        this.section_shown();
+                        cx.notify();
+                    }))
+                    .child(ico(icon).size(px(16.)).text_color(ink))
+                    .child(label)
+            })
+            .collect::<Vec<_>>();
         let body: AnyElement = match self.section {
             0 => self.general(cx).into_any_element(),
             1 => self.shortcuts(cx).into_any_element(),
@@ -1908,7 +2010,8 @@ impl MainView {
         h_flex()
             .size_full()
             .items_stretch()
-            .child(v_flex().w(px(240.)).flex_none().h_full().gap(px(2.)).p(px(12.)).bg(p.app).children(nav))
+            .bg(p.window)
+            .child(v_flex().w(px(240.)).flex_none().h_full().gap(px(4.)).p(px(12.)).bg(p.app).children(nav))
             .child(vline(p))
             .child(
                 div()
@@ -1919,7 +2022,7 @@ impl MainView {
                     .overflow_y_scroll()
                     .px(px(32.))
                     .pt(px(24.))
-                    .child(arrive_flow(v_flex().max_w(px(760.)).w_full().pb(px(24.)).child(body), &self.section_changes, self.section, "section", 4.)),
+                    .child(arrive_flow(v_flex().max_w(px(760.)).w_full().pb(px(28.)).child(body), &self.section_changes, self.section, "section", 4.)),
             )
     }
 
@@ -1934,30 +2037,36 @@ impl MainView {
         let p = pal(cx);
         let s = hub(cx).settings.clone();
         let autostart = shell::autostart_enabled();
+        let lang_picker = Select::new(&self.ui_lang)
+            .w(px(230.))
+            .h(px(36.))
+            .menu_width(px(250.))
+            .menu_max_h(px(360.));
         section(
-            "Общие",
+            &i18n::tr("settings.general"),
             vec![
-                setting_row("Перевод по Ctrl+C+C", "Выделите текст в любой программе и дважды нажмите Ctrl+C.", self.switch("gesture", s.gesture, cx, |s, v| s.gesture = v), p).into_any_element(),
+                setting_row(&i18n::tr("set.ui_lang"), &i18n::tr("set.ui_lang_desc"), lang_picker, p).into_any_element(),
+                setting_row(&i18n::tr("set.gesture"), &i18n::tr("set.gesture_desc"), self.switch("gesture", s.gesture, cx, |s, v| s.gesture = v), p).into_any_element(),
                 setting_row(
-                    "Где открывать результат",
-                    "Мини-окно рядом с текстом или приложение.",
+                    &i18n::tr("set.opens"),
+                    &i18n::tr("set.opens_desc"),
                     RadioGroup::vertical("opens")
                         .selected_index(Some(if s.gesture_opens == "window" { 1 } else { 0 }))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
                             hub_mut(cx).settings.gesture_opens = if *index == 1 { "window".into() } else { "popup".into() };
                             this.changed(cx);
                         }))
-                        .child(Radio::new("opens-popup").label("Мини-окно"))
-                        .child(Radio::new("opens-window").label("Приложение")),
+                        .child(Radio::new("opens-popup").label(i18n::tr("set.opens_popup")))
+                        .child(Radio::new("opens-window").label(i18n::tr("set.opens_app"))),
                     p,
                 )
                 .into_any_element(),
-                setting_row("Нажимать Ctrl+C за программу", "Если программа не скопировала текст сама, DeepL Rust нажмёт Ctrl+C ещё раз, как DeepL.", self.switch("inject", s.inject_copy, cx, |s, v| s.inject_copy = v), p).into_any_element(),
-                setting_row("Игнорировать, если текст не выделен", "Мини-окно не появится, если копировать нечего.", self.switch("ignore-empty", s.ignore_empty, cx, |s, v| s.ignore_empty = v), p).into_any_element(),
-                setting_row("Скрывать мини-окно при уходе с него", "Клик в другом окне закрывает мини-окно.", self.switch("blur-hide", s.popup_hides_on_blur, cx, |s, v| s.popup_hides_on_blur = v), p).into_any_element(),
+                setting_row(&i18n::tr("set.inject_copy"), &i18n::tr("set.inject_copy_desc"), self.switch("inject", s.inject_copy, cx, |s, v| s.inject_copy = v), p).into_any_element(),
+                setting_row(&i18n::tr("set.ignore_empty"), &i18n::tr("set.ignore_empty_desc"), self.switch("ignore-empty", s.ignore_empty, cx, |s, v| s.ignore_empty = v), p).into_any_element(),
+                setting_row(&i18n::tr("set.blur_hide"), &i18n::tr("set.blur_hide_desc"), self.switch("blur-hide", s.popup_hides_on_blur, cx, |s, v| s.popup_hides_on_blur = v), p).into_any_element(),
                 setting_row(
-                    "Запускать при входе в Windows",
-                    "DeepL Rust стартует в трее и сразу ловит Ctrl+C+C.",
+                    &i18n::tr("set.autostart"),
+                    &i18n::tr("set.autostart_desc"),
                     Switch::new("autostart").checked(autostart).on_click(cx.listener(|this, checked: &bool, _, cx| {
                         if let Err(e) = shell::set_autostart(*checked) {
                             this.toast(&e, cx);
@@ -1968,17 +2077,17 @@ impl MainView {
                 )
                 .into_any_element(),
                 setting_row(
-                    "Закрытие приложения DeepL Rust",
-                    "В фоне DeepL Rust ждёт в трее и ловит сочетания клавиш.",
+                    &i18n::tr("set.close"),
+                    &i18n::tr("set.close_desc"),
                     RadioGroup::vertical("close")
                         .selected_index(Some(match s.close.as_str() { "quit" => 1, "ask" => 2, _ => 0 }))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
                             hub_mut(cx).settings.close = ["keep", "quit", "ask"][(*index).min(2)].into();
                             this.changed(cx);
                         }))
-                        .child(Radio::new("close-keep").label("Оставить в фоновом режиме"))
-                        .child(Radio::new("close-quit").label("Закрыть приложение"))
-                        .child(Radio::new("close-ask").label("Спрашивать каждый раз")),
+                        .child(Radio::new("close-keep").label(i18n::tr("set.close_keep")))
+                        .child(Radio::new("close-quit").label(i18n::tr("set.close_quit")))
+                        .child(Radio::new("close-ask").label(i18n::tr("set.close_ask"))),
                     p,
                 )
                 .into_any_element(),
@@ -1991,7 +2100,7 @@ impl MainView {
     fn shortcut_row(&self, slot: u8, title: &str, about: &str, hotkey: Option<Hotkey>, default: Hotkey, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let recording = self.recording == Some(slot);
-        let label = hotkey.map(|h| h.label()).unwrap_or_else(|| "Выключено".into());
+        let label = hotkey.map(|h| h.label()).unwrap_or_else(|| i18n::tr("sc.off"));
         let parts: Vec<String> = label.split(" + ").map(|s| s.to_string()).collect();
         let part_refs: Vec<&str> = parts.iter().map(|s| s.as_str()).collect();
         setting_row(
@@ -2000,16 +2109,16 @@ impl MainView {
             h_flex()
                 .gap(px(8.))
                 .child(if recording {
-                    div().text_size(px(14.)).text_color(p.active_text).child("Нажмите сочетание… (Esc — отмена)").into_any_element()
+                    div().text_size(px(14.)).text_color(p.active_text).child(i18n::tr("sc.press_keys")).into_any_element()
                 } else {
                     keys(&part_refs).into_any_element()
                 })
-                .child(button(ElementId::NamedInteger("rec".into(), slot as u64), if recording { "Отмена" } else { "Изменить" }).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                .child(button(ElementId::NamedInteger("rec".into(), slot as u64), i18n::tr(if recording { "btn.cancel" } else { "btn.change" })).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.recording = if this.recording == Some(slot) { None } else { Some(slot) };
                     this.focus.focus(window, cx);
                     cx.notify();
                 })))
-                .child(button(ElementId::NamedInteger("off".into(), slot as u64), if hotkey.is_some() { "Выключить" } else { "Включить" }).ghost().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .child(button(ElementId::NamedInteger("off".into(), slot as u64), i18n::tr(if hotkey.is_some() { "btn.disable" } else { "btn.enable" })).ghost().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let target = slot_of(&mut hub_mut(cx).settings, slot);
                     *target = if target.is_some() { None } else { Some(default) };
                     this.changed(cx);
@@ -2023,14 +2132,14 @@ impl MainView {
         let p = pal(cx);
         let s = hub(cx).settings.clone();
         let rows = vec![
-            setting_row("Перевести выделенный текст", "Выделите текст в любой программе и дважды нажмите C, удерживая Ctrl.", keys(&["Ctrl", "C", "C"]), p).into_any_element(),
-            self.shortcut_row(1, "Переписать выделенный текст", "Открывает мини-окно с DeepL Write.", s.write_hotkey, DEFAULT_WRITE_HOTKEY, cx),
-            self.shortcut_row(2, "Переводить текст со снимков экрана", "Обведите область экрана, DeepL Rust распознает текст и переведёт.", s.screen_hotkey, DEFAULT_SCREEN_HOTKEY, cx),
-            self.shortcut_row(3, "Перевод при письме", "Выделите свой текст в редакторе и нажмите сочетание: перевод встанет на его место.", s.replace_hotkey, DEFAULT_REPLACE_HOTKEY, cx),
+            setting_row(&i18n::tr("sc.translate"), &i18n::tr("sc.translate_desc"), keys(&["Ctrl", "C", "C"]), p).into_any_element(),
+            self.shortcut_row(1, &i18n::tr("sc.write"), &i18n::tr("sc.write_desc"), s.write_hotkey, DEFAULT_WRITE_HOTKEY, cx),
+            self.shortcut_row(2, &i18n::tr("sc.screen"), &i18n::tr("sc.screen_desc"), s.screen_hotkey, DEFAULT_SCREEN_HOTKEY, cx),
+            self.shortcut_row(3, &i18n::tr("sc.replace"), &i18n::tr("sc.replace_desc"), s.replace_hotkey, DEFAULT_REPLACE_HOTKEY, cx),
         ];
         v_flex()
-            .child(section("Сочетания клавиш", rows, p))
-            .child(h_flex().pt(px(16.)).child(button("shortcuts-reset", "Восстановить все сочетания клавиш по умолчанию").icon(ico("retry")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(section(&i18n::tr("settings.shortcuts"), rows, p))
+            .child(h_flex().pt(px(16.)).child(button("shortcuts-reset", i18n::tr("sc.reset_all")).icon(ico("retry")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 {
                     let s = &mut hub_mut(cx).settings;
                     let d = Settings::default();
@@ -2041,25 +2150,26 @@ impl MainView {
                 }
                 this.recording = None;
                 this.changed(cx);
-                this.toast("Сочетания клавиш восстановлены", cx);
+                this.toast(&i18n::tr("toast.shortcuts_reset"), cx);
             }))))
     }
 
-    /// DeepL's «Расширенные»: the block list, the proxy, the log and a full reset.
     fn advanced(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let s = hub(cx).settings.clone();
-        let blocked =s.blocked_apps.iter().cloned().enumerate().map(|(i, name)| {
+        let remove_tip = i18n::tr("btn.remove");
+        let blocked = s.blocked_apps.iter().cloned().enumerate().map(|(i, name)| {
             h_flex()
                 .w_full()
                 .gap(px(8.))
                 .pl(px(12.))
                 .h(px(36.))
-                .rounded(px(4.))
+                .rounded(px(8.))
                 .border_1()
                 .border_color(p.border)
+                .bg(p.surface)
                 .child(div().flex_1().text_size(px(14.)).text_color(p.text).child(name))
-                .child(icon_button(ElementId::NamedInteger("unblock".into(), i as u64), "close", "Убрать").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .child(icon_button(ElementId::NamedInteger("unblock".into(), i as u64), "close", remove_tip.clone()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let list = &mut hub_mut(cx).settings.blocked_apps;
                     if i < list.len() {
                         list.remove(i);
@@ -2067,85 +2177,106 @@ impl MainView {
                     this.changed(cx);
                 })))
         }).collect::<Vec<_>>();
-        let nothing = blocked.is_empty().then(|| div().text_size(px(14.)).text_color(p.muted).child("Вы не выбрали ни одного приложения."));
+        let nothing = blocked.is_empty().then(|| div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("adv.no_blocked")));
         let reset_armed = self.reset_armed;
         let proxy_hint = if s.proxy.is_empty() {
-            "Сейчас DeepL Rust берёт прокси из настроек Windows.".to_string()
+            i18n::tr("adv.proxy_system")
         } else {
-            format!("Сейчас запросы к DeepL идут через {}.", s.proxy)
+            i18n::fmt1("adv.proxy_custom", &s.proxy)
         };
         v_flex()
-            .child(heading("Расширенные", p))
-            .child(div().pt(px(8.)).child(heading("Список заблокированных программ", p)))
-            .child(div().pb(px(8.)).text_size(px(14.)).text_color(p.muted).child("В этих программах сочетания клавиш DeepL Rust не срабатывают (например, в менеджере паролей)."))
+            .gap(px(8.))
+            .child(heading(&i18n::tr("settings.advanced"), p))
             .child(
-                h_flex()
-                    .gap(px(8.))
-                    .pb(px(8.))
-                    .child(div().w(px(260.)).child(Input::new(&self.blocked_input)))
-                    .child(button("block-add", "Добавить").icon(ico("plus")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_blocked(window, cx))))
-                    .child(button("block-pick", "Выбрать приложения").icon(ico("list")).dropdown_menu(|menu, _, cx| {
-                        let blocked = hub(cx).settings.blocked_apps.clone();
-                        let names: Vec<String> = hook::running_programs().into_iter().filter(|n| !blocked.contains(n)).collect();
-                        let mut menu = menu.min_w(px(260.)).max_h(px(360.)).scrollable(true);
-                        if names.is_empty() {
-                            menu = menu.item(PopupMenuItem::new("Все запущенные приложения уже выбраны.").disabled(true));
-                        }
-                        for name in names {
-                            menu = menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                                let name = name.clone();
-                                cx.defer(move |cx| {
-                                    let list = &mut hub_mut(cx).settings.blocked_apps;
-                                    if !list.contains(&name) {
-                                        list.push(name);
-                                    }
-                                    hub(cx).save_settings();
-                                    hub::push_hook_config(cx);
-                                    cx.refresh_windows();
-                                });
-                            }));
-                        }
-                        menu
-                    })),
+                v_flex()
+                    .w_full()
+                    .p(px(16.))
+                    .gap(px(10.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.surface)
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("adv.blocked")))
+                    .child(div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("adv.blocked_desc")))
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .child(div().w(px(260.)).child(Input::new(&self.blocked_input)))
+                            .child(button("block-add", i18n::tr("btn.add")).icon(ico("plus")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_blocked(window, cx))))
+                            .child(button("block-pick", i18n::tr("adv.pick_apps")).icon(ico("list")).dropdown_menu(|menu, _, cx| {
+                                let blocked = hub(cx).settings.blocked_apps.clone();
+                                let names: Vec<String> = hook::running_programs().into_iter().filter(|n| !blocked.contains(n)).collect();
+                                let mut menu = menu.min_w(px(260.)).max_h(px(360.)).scrollable(true);
+                                if names.is_empty() {
+                                    menu = menu.item(PopupMenuItem::new(i18n::tr("adv.all_picked")).disabled(true));
+                                }
+                                for name in names {
+                                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                                        let name = name.clone();
+                                        cx.defer(move |cx| {
+                                            let list = &mut hub_mut(cx).settings.blocked_apps;
+                                            if !list.contains(&name) {
+                                                list.push(name);
+                                            }
+                                            hub(cx).save_settings();
+                                            hub::push_hook_config(cx);
+                                            cx.refresh_windows();
+                                        });
+                                    }));
+                                }
+                                menu
+                            })),
+                    )
+                    .child(v_flex().gap(px(4.)).children(blocked).children(nothing)),
             )
-            .child(v_flex().gap(px(4.)).children(blocked).children(nothing))
-            .child(div().pt(px(24.)).child(heading("Параметры прокси-сервера", p)))
-            .child(div().pb(px(8.)).text_size(px(14.)).text_color(p.muted).child(proxy_hint))
             .child(
-                h_flex()
-                    .gap(px(8.))
-                    .flex_wrap()
-                    .child(div().w(px(220.)).child(Input::new(&self.proxy_input)))
-                    .child(div().w(px(170.)).child(Input::new(&self.proxy_user_input)))
-                    .child(div().w(px(170.)).child(Input::new(&self.proxy_password_input).mask_toggle()))
-                    .child(button("proxy-save", "Сохранить").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_proxy(window, cx)))),
+                v_flex()
+                    .w_full()
+                    .p(px(16.))
+                    .mt(px(8.))
+                    .gap(px(10.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.surface)
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("adv.proxy")))
+                    .child(div().text_size(px(14.)).text_color(p.muted).child(proxy_hint))
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .flex_wrap()
+                            .child(div().w(px(220.)).child(Input::new(&self.proxy_input)))
+                            .child(div().w(px(170.)).child(Input::new(&self.proxy_user_input)))
+                            .child(div().w(px(170.)).child(Input::new(&self.proxy_password_input).mask_toggle()))
+                            .child(button("proxy-save", i18n::tr("btn.save")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_proxy(window, cx)))),
+                    ),
             )
-            .child(div().pt(px(24.)))
+            .child(div().pt(px(12.)))
             .child(section(
-                "Обслуживание",
+                &i18n::tr("adv.maintenance"),
                 vec![
                     setting_row(
-                        "Экспорт файлов журнала",
-                        "Журнал событий и времени ответов, без текстов и токенов. Пригодится, если что-то не работает.",
-                        button("log-export", "Экспортировать").icon(ico("export")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_log(cx))),
+                        &i18n::tr("adv.log_export"),
+                        &i18n::tr("adv.log_desc"),
+                        button("log-export", i18n::tr("btn.export")).icon(ico("export")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_log(cx))),
                         p,
                     )
                     .into_any_element(),
                     setting_row(
-                        "Настройки по умолчанию",
-                        if reset_armed { "Нажмите ещё раз: все настройки вернутся к исходным. Вход и история останутся." } else { "Вход в аккаунт и история не изменятся." },
+                        &i18n::tr("adv.reset"),
+                        &i18n::tr(if reset_armed { "adv.reset_armed" } else { "adv.reset_desc" }),
                         h_flex()
                             .gap(px(8.))
                             .child(if reset_armed {
-                                button("reset-all", "Вернуть все настройки по умолчанию").danger().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_settings(window, cx)))
+                                button("reset-all", i18n::tr("adv.reset_confirm")).danger().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_settings(window, cx)))
                             } else {
-                                button("reset-all", "Восстановить все настройки по умолчанию").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                button("reset-all", i18n::tr("adv.reset_btn")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.reset_armed = true;
                                     cx.notify();
                                 }))
                             })
                             .when(reset_armed, |this| {
-                                this.child(button("reset-cancel", "Отмена").ghost().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.child(button("reset-cancel", i18n::tr("btn.cancel")).ghost().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.reset_armed = false;
                                     cx.notify();
                                 })))
@@ -2159,15 +2290,15 @@ impl MainView {
     }
 
     fn check_update(&mut self, cx: &mut Context<Self>) {
-        self.update_status = Some("Проверяю…".into());
+        self.update_status = Some(i18n::tr("upd.checking"));
         self.update_task = Some(cx.spawn(async move |this: WeakEntity<MainView>, cx: &mut AsyncApp| {
             let result = cx.background_executor().spawn(async { update::newer_release() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.update_task = None;
                 this.update_status = Some(match result {
-                    Ok(Some(version)) => format!("Доступна версия {version}. Скачайте её на странице релизов."),
-                    Ok(None) => "Нет доступных обновлений.".into(),
-                    Err(e) => format!("Не удалось проверить: {e}"),
+                    Ok(Some(version)) => i18n::fmt1("upd.available", &version),
+                    Ok(None) => i18n::tr("upd.none"),
+                    Err(e) => i18n::fmt1("upd.err", &e),
                 });
                 cx.notify();
             });
@@ -2182,7 +2313,6 @@ impl MainView {
         }
     }
 
-    /// DeepL's «Вы действительно хотите завершить приложение?», over the window.
     fn quit_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let remember = self.quit_remember;
@@ -2207,15 +2337,15 @@ impl MainView {
                     .w(px(440.))
                     .gap(px(12.))
                     .p(px(24.))
-                    .rounded(px(8.))
+                    .rounded(px(12.))
                     .border_1()
                     .border_color(p.border)
                     .bg(p.surface)
                     .shadow_lg()
-                    .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Вы действительно хотите завершить приложение?"))
-                    .child(div().text_size(px(14.)).text_color(p.muted).child("При работе DeepL Rust в фоновом режиме можно использовать сочетания клавиш и быстро переводить текст в любой программе."))
+                    .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("quit.title")))
+                    .child(div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("quit.desc")))
                     .child(
-                        Checkbox::new("quit-remember").checked(remember).label("Сохранить мой выбор (можно изменить в настройках)").on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        Checkbox::new("quit-remember").checked(remember).label(i18n::tr("quit.remember")).on_click(cx.listener(|this, checked: &bool, _, cx| {
                             this.quit_remember = *checked;
                             cx.notify();
                         })),
@@ -2225,19 +2355,18 @@ impl MainView {
                             .pt(px(8.))
                             .gap(px(8.))
                             .justify_end()
-                            .child(button("quit-keep", "Оставить в фоновом режиме").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("quit-keep", i18n::tr("set.close_keep")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if this.quit_remember {
                                     hub_mut(cx).settings.close = "keep".into();
                                 }
                                 this.quit_ask = false;
-                                // "keep" now, or one more pass with "ask" that only hides.
                                 let saved = std::mem::replace(&mut hub_mut(cx).settings.close, "keep".into());
                                 this.close_requested(cx);
                                 hub_mut(cx).settings.close = saved;
                                 hub(cx).save_settings();
                                 cx.notify();
                             })))
-                            .child(button("quit-now", "Завершить приложение").primary().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("quit-now", i18n::tr("quit.now")).primary().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if this.quit_remember {
                                     hub_mut(cx).settings.close = "quit".into();
                                 }
@@ -2251,23 +2380,21 @@ impl MainView {
             .into_any_element()
     }
 
-    /// DeepL's «Голос» page. DeepL Voice is a separate DeepL app; its translation is not offered
-    /// through DeepL MCP, so the page explains it and leads to DeepL's own app.
     fn voice_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
-        let card = |eyebrow: &str, title: &str, points: [&str; 3]| {
+        let card = |eyebrow: String, title: &str, points: [String; 3]| {
             v_flex()
                 .flex_1()
                 .min_w(px(260.))
                 .gap(px(8.))
                 .p(px(24.))
-                .rounded(px(8.))
+                .rounded(px(12.))
                 .border_1()
                 .border_color(p.border)
                 .bg(p.surface)
-                .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.accent).child(eyebrow.to_string()))
+                .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.accent).child(eyebrow))
                 .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()))
-                .children(points.iter().map(|t| h_flex().gap(px(8.)).items_start().child(ico("check").size(px(16.)).text_color(p.success)).child(div().text_size(px(14.)).text_color(p.text).child(t.to_string()))))
+                .children(points.into_iter().map(|t| h_flex().gap(px(8.)).items_start().child(ico("check").size(px(16.)).text_color(p.success)).child(div().text_size(px(14.)).text_color(p.text).child(t))))
         };
         div().id("voice").size_full().overflow_y_scroll().child(
             v_flex()
@@ -2275,22 +2402,30 @@ impl MainView {
                 .mx_auto()
                 .p(px(32.))
                 .gap(px(16.))
-                .child(div().text_size(px(28.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Голосовой перевод в реальном времени"))
-                .child(div().text_size(px(16.)).text_color(p.muted).child("DeepL Voice работает в отдельном приложении DeepL. Через сервер DeepL MCP, которым пользуется DeepL Rust, голосовой перевод не передаётся, поэтому эта страница ведёт в приложение DeepL."))
+                .child(div().text_size(px(28.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("voice.title")))
+                .child(div().text_size(px(16.)).text_color(p.muted).child(i18n::tr("voice.desc")))
                 .child(
                     h_flex()
                         .gap(px(16.))
                         .flex_wrap()
-                        .child(card("ВСТРЕЧИ", "DeepL Voice for Online Meetings", ["Субтитры с переводом в реальном времени", "Microsoft Teams, Zoom и Google Meet", "Перевод голосом с сохранением интонации"]))
-                        .child(card("БЕСЕДЫ", "DeepL Voice for In-Person Conversations", ["Мгновенный перевод разговора", "Один на один или в группах до 100 человек", "iOS, Android и веб-версия"])),
+                        .child(card(
+                            i18n::tr("voice.meetings_eyebrow"),
+                            "DeepL Voice for Online Meetings",
+                            [i18n::tr("voice.meetings_1"), i18n::tr("voice.meetings_2"), i18n::tr("voice.meetings_3")],
+                        ))
+                        .child(card(
+                            i18n::tr("voice.convo_eyebrow"),
+                            "DeepL Voice for In-Person Conversations",
+                            [i18n::tr("voice.convo_1"), i18n::tr("voice.convo_2"), i18n::tr("voice.convo_3")],
+                        )),
                 )
                 .child(
                     h_flex()
                         .gap(px(8.))
-                        .child(button("voice-get", "Скачать DeepL Voice").primary().icon(ico("download")).on_click(|_, _, _| {
+                        .child(button("voice-get", i18n::tr("voice.get")).primary().icon(ico("download")).on_click(|_, _, _| {
                             shell::open_url("https://www.deepl.com/voice");
                         }))
-                        .child(button("voice-more", "Подробнее").ghost().icon(ico("open")).on_click(|_, _, _| {
+                        .child(button("voice-more", i18n::tr("voice.more")).ghost().icon(ico("open")).on_click(|_, _, _| {
                             shell::open_url("https://support.deepl.com");
                         })),
                 ),
@@ -2303,20 +2438,19 @@ impl MainView {
         self.translate(true, window, cx);
     }
 
-    /// «Экспорт сохраненных переводов»: the starred entries as a CSV file.
     fn export_saved(&mut self, cx: &mut Context<Self>) {
         let csv = {
             let h = hub(cx);
             let saved = h.history.entries().iter().filter(|e| e.starred).collect::<Vec<_>>();
             history::to_csv(&saved)
         };
-        let Some(target) = shell::pick_save(self.hwnd(), &PathBuf::from("Сохраненные переводы.csv")) else { return };
+        let Some(target) = shell::pick_save(self.hwnd(), &PathBuf::from(i18n::tr("history.saved_csv"))) else { return };
         match std::fs::write(&target, csv) {
             Ok(()) => {
-                self.toast("Сохраненные переводы экспортированы", cx);
+                self.toast(&i18n::tr("toast.saved_exported"), cx);
                 shell::show_in_folder(&target);
             }
-            Err(e) => self.toast(&format!("Файл не записан: {e}"), cx),
+            Err(e) => self.toast(&i18n::fmt1("toast.file_write_err", &e.to_string()), cx),
         }
     }
 
@@ -2325,7 +2459,7 @@ impl MainView {
         let user = self.proxy_user_input.read(cx).value().trim().to_string();
         let password = self.proxy_password_input.read(cx).value().to_string();
         if !address.is_empty() && !address.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok()) {
-            self.toast("Укажите адрес прокси как узел:порт, например 10.0.0.1:3128", cx);
+            self.toast(&i18n::tr("toast.proxy_invalid"), cx);
             return;
         }
         {
@@ -2344,22 +2478,22 @@ impl MainView {
         }
         self.proxy_password_input.update(cx, |s, cx| s.set_value("", window, cx));
         self.changed(cx);
-        self.toast(if address.is_empty() { "Прокси из настроек Windows" } else { "Прокси сохранён" }, cx);
+        self.toast(&i18n::tr(if address.is_empty() { "toast.proxy_system" } else { "toast.proxy_saved" }), cx);
     }
 
     fn export_log(&mut self, cx: &mut Context<Self>) {
         let log = hub(cx).store.path("log.txt");
         if !log.exists() {
-            self.toast("Журнал пока пуст", cx);
+            self.toast(&i18n::tr("toast.log_empty"), cx);
             return;
         }
         let Some(target) = shell::pick_save(self.hwnd(), &PathBuf::from("deepl-rust-log.txt")) else { return };
         match std::fs::copy(&log, &target) {
             Ok(_) => {
-                self.toast("Файл журнала экспортирован", cx);
+                self.toast(&i18n::tr("toast.log_exported"), cx);
                 shell::show_in_folder(&target);
             }
-            Err(_) => self.toast("При экспорте произошла ошибка. Повторите попытку позже.", cx),
+            Err(_) => self.toast(&i18n::tr("toast.log_export_err"), cx),
         }
     }
 
@@ -2374,6 +2508,7 @@ impl MainView {
             *s = Settings::default();
             (s.window_width, s.window_height, s.welcomed) = keep_size;
         }
+        i18n::set(&hub(cx).settings.ui_lang);
         let store = hub(cx).store.clone();
         let _ = std::fs::remove_file(store.path(hub::PROXY_SECRET));
         for input in [self.proxy_input.clone(), self.proxy_user_input.clone(), self.proxy_password_input.clone()] {
@@ -2384,12 +2519,11 @@ impl MainView {
         self.image_target = hub(cx).current(ListKind::ImageTarget);
         self.changed(cx);
         self.refresh_lists(window, cx);
-        cx.defer(|cx| hub::with_quick(cx, |v, window, cx| v.refresh_target(window, cx)));
+        cx.defer(|cx| hub::with_quick(cx, |v, window, cx| v.language_changed(window, cx)));
         cx.defer(hub::apply_theme);
-        self.toast("Все настройки восстановлены по умолчанию", cx);
+        self.toast(&i18n::tr("toast.settings_reset"), cx);
     }
 
-    /// «Перевод текста со снимков экрана»: up to three of Windows' recognition languages.
     fn ocr_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let chosen = hub(cx).settings.ocr_langs.clone();
@@ -2410,41 +2544,52 @@ impl MainView {
             }))
         }).collect::<Vec<_>>();
         let about = if chosen.is_empty() {
-            "Сейчас: языки вашей учётной записи Windows. Можно выбрать до трёх языков; другие языки добавляются в параметрах Windows («Язык и регион»).".to_string()
+            i18n::tr("ocr.default_desc")
         } else {
-            format!("Выбрано {} из 3. Чем меньше языков, тем быстрее распознавание.", chosen.len())
+            i18n::fmt1("ocr.chosen_desc", &chosen.len().to_string())
         };
         v_flex()
             .gap(px(8.))
-            .child(heading("Перевод текста со снимков экрана", p))
-            .child(div().text_size(px(14.)).text_color(p.muted).child(about))
-            .child(h_flex().gap(px(8.)).flex_wrap().children(chips))
+            .child(heading(&i18n::tr("ocr.title"), p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .p(px(16.))
+                    .gap(px(10.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.surface)
+                    .child(div().text_size(px(14.)).text_color(p.muted).child(about))
+                    .child(h_flex().gap(px(8.)).flex_wrap().children(chips)),
+            )
     }
 
     fn translation_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let s = hub(cx).settings.clone();
-        let formality = FORMALITY.iter().position(|(c, _)| *c == s.formality).unwrap_or(0);
-        let lang_box = |state: &Entity<LangSelect>| Select::new(state).w(px(260.)).h(px(36.)).menu_width(px(300.)).menu_max_h(px(360.)).search_placeholder("Найти язык").highlight_matches(true);
+        let formalities = formality_items();
+        let formality = formalities.iter().position(|(c, _)| *c == s.formality).unwrap_or(0);
+        let lang_box = |state: &Entity<LangSelect>| Select::new(state).w(px(260.)).h(px(36.)).menu_width(px(300.)).menu_max_h(px(360.)).search_placeholder(i18n::tr("lang.search")).highlight_matches(true);
         section(
-            "Перевод",
+            &i18n::tr("trset.title"),
             vec![
-                setting_row("Мой основной язык", "Текст на любом другом языке переводится на него.", lang_box(&self.main_lang), p).into_any_element(),
-                setting_row("Второй язык", "Текст на основном языке переводится на второй.", lang_box(&self.second_lang), p).into_any_element(),
+                setting_row(&i18n::tr("trset.main_lang"), &i18n::tr("trset.main_lang_desc"), lang_box(&self.main_lang), p).into_any_element(),
+                setting_row(&i18n::tr("trset.second_lang"), &i18n::tr("trset.second_lang_desc"), lang_box(&self.second_lang), p).into_any_element(),
                 setting_row(
-                    "Формальность",
-                    "Для языков, где DeepL её различает. На бесплатном тарифе может не учитываться.",
+                    &i18n::tr("tr.formality"),
+                    &i18n::tr("trset.formality_desc"),
                     RadioGroup::vertical("formality")
                         .selected_index(Some(formality))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            hub_mut(cx).settings.formality = FORMALITY.get(*index).map(|(c, _)| c.to_string()).unwrap_or_else(|| "default".into());
+                            hub_mut(cx).settings.formality = formality_items().get(*index).map(|(c, _)| (*c).to_string()).unwrap_or_else(|| "default".into());
                             this.changed(cx);
                         }))
-                        .children(FORMALITY.iter().enumerate().map(|(i, (_, label))| Radio::new(ElementId::NamedInteger("formality".into(), i as u64)).label(*label))),
+                        .children(formalities.into_iter().enumerate().map(|(i, (_, label))| Radio::new(ElementId::NamedInteger("formality".into(), i as u64)).label(label))),
                     p,
                 )
                 .into_any_element(),
-                setting_row("Переводить по мере ввода", "В главном окне перевод появляется, пока вы печатаете.", self.switch("live", s.live, cx, |s, v| s.live = v), p).into_any_element(),
+                setting_row(&i18n::tr("trset.live"), &i18n::tr("trset.live_desc"), self.switch("live", s.live, cx, |s, v| s.live = v), p).into_any_element(),
             ],
             p,
         )
@@ -2456,11 +2601,11 @@ impl MainView {
         let theme = match s.theme.as_str() { "light" => 1, "dark" => 2, _ => 0 };
         let font = if s.font_size <= 14 { 0 } else if s.font_size >= 18 { 2 } else { 1 };
         section(
-            "Специальные возможности",
+            &i18n::tr("settings.appearance"),
             vec![
                 setting_row(
-                    "Тема",
-                    "Как выглядят окна DeepL Rust.",
+                    &i18n::tr("look.theme"),
+                    &i18n::tr("look.theme_desc"),
                     RadioGroup::vertical("theme")
                         .selected_index(Some(theme))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -2468,30 +2613,30 @@ impl MainView {
                             this.changed(cx);
                             cx.defer(hub::apply_theme);
                         }))
-                        .child(Radio::new("theme-system").label("Использовать системные настройки"))
-                        .child(Radio::new("theme-light").label("Светлый режим"))
-                        .child(Radio::new("theme-dark").label("Тёмный режим")),
+                        .child(Radio::new("theme-system").label(i18n::tr("look.theme_system")))
+                        .child(Radio::new("theme-light").label(i18n::tr("look.theme_light")))
+                        .child(Radio::new("theme-dark").label(i18n::tr("look.theme_dark"))),
                     p,
                 )
                 .into_any_element(),
                 setting_row(
-                    "Отрисовка окон",
-                    "Программная: меньше памяти и быстрее запуск. Видеокарта: плавнее на очень больших экранах. Применяется после перезапуска.",
+                    &i18n::tr("look.renderer"),
+                    &i18n::tr("look.renderer_desc"),
                     RadioGroup::vertical("renderer")
                         .selected_index(Some(if s.renderer == "gpu" { 1 } else { 0 }))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
                             hub_mut(cx).settings.renderer = if *index == 1 { "gpu".into() } else { "software".into() };
                             this.changed(cx);
-                            this.toast("Изменение вступит в силу после перезапуска DeepL Rust", cx);
+                            this.toast(&i18n::tr("toast.restart_renderer"), cx);
                         }))
-                        .child(Radio::new("renderer-software").label("Программная (Windows WARP)"))
-                        .child(Radio::new("renderer-gpu").label("Видеокарта")),
+                        .child(Radio::new("renderer-software").label(i18n::tr("look.renderer_sw")))
+                        .child(Radio::new("renderer-gpu").label(i18n::tr("look.renderer_gpu"))),
                     p,
                 )
                 .into_any_element(),
                 setting_row(
-                    "Размер шрифта элементов",
-                    "Списки, поля и подсказки; текст перевода остаётся крупным.",
+                    &i18n::tr("look.font_size"),
+                    &i18n::tr("look.font_desc"),
                     RadioGroup::vertical("font")
                         .selected_index(Some(font))
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -2499,9 +2644,9 @@ impl MainView {
                             this.changed(cx);
                             cx.defer(hub::apply_theme);
                         }))
-                        .child(Radio::new("font-s").label("Мелкий"))
-                        .child(Radio::new("font-m").label("Обычный"))
-                        .child(Radio::new("font-l").label("Крупный")),
+                        .child(Radio::new("font-s").label(i18n::tr("look.font_s")))
+                        .child(Radio::new("font-m").label(i18n::tr("look.font_m")))
+                        .child(Radio::new("font-l").label(i18n::tr("look.font_l"))),
                     p,
                 )
                 .into_any_element(),
@@ -2515,19 +2660,18 @@ impl MainView {
         let s = hub(cx).settings.clone();
         let download = match s.download.as_str() { "ask" => 1, "folder" => 2, _ => 0 };
         let total = hub(cx).history.entries().len();
-        let folder_about = if download == 2 && !s.download_folder.is_empty() { s.download_folder.clone() } else { "Куда DeepL Rust сохраняет переведённые документы.".to_string() };
+        let folder_about = if download == 2 && !s.download_folder.is_empty() { s.download_folder.clone() } else { i18n::tr("fset.download_desc") };
         let clear = self.clear_history("history-wipe", cx);
         section(
-            "Файлы и история",
+            &i18n::tr("fset.title"),
             vec![
                 v_flex()
                     .child(setting_row(
-                        "Папка для переведённых файлов",
+                        &i18n::tr("fset.download_folder"),
                         &folder_about,
                         RadioGroup::vertical("download")
                             .selected_index(Some(download))
                             .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                // A folder chosen before is kept; «Выбрать другую папку» changes it.
                                 if *index == 2 && hub(cx).settings.download_folder.is_empty() {
                                     match shell::pick_folder(this.hwnd()) {
                                         Some(folder) => hub_mut(cx).settings.download_folder = folder.display().to_string(),
@@ -2537,13 +2681,13 @@ impl MainView {
                                 hub_mut(cx).settings.download = ["same", "ask", "folder"][(*index).min(2)].into();
                                 this.changed(cx);
                             }))
-                            .child(Radio::new("dl-same").label("Рядом с исходным файлом"))
-                            .child(Radio::new("dl-ask").label("Спрашивать каждый раз"))
-                            .child(Radio::new("dl-folder").label("Другая папка")),
+                            .child(Radio::new("dl-same").label(i18n::tr("fset.dl_same")))
+                            .child(Radio::new("dl-ask").label(i18n::tr("fset.dl_ask")))
+                            .child(Radio::new("dl-folder").label(i18n::tr("fset.dl_folder"))),
                         p,
                     ))
                     .when(download == 2, |this| {
-                        this.child(h_flex().pb(px(14.)).child(button("dl-pick", "Выбрать другую папку").icon(ico("folder")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.child(h_flex().pb(px(14.)).child(button("dl-pick", i18n::tr("fset.pick_folder")).icon(ico("folder")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             if let Some(folder) = shell::pick_folder(this.hwnd()) {
                                 hub_mut(cx).settings.download_folder = folder.display().to_string();
                                 this.changed(cx);
@@ -2551,8 +2695,8 @@ impl MainView {
                         }))))
                     })
                     .into_any_element(),
-                setting_row("История переводов", "Переводы и улучшенные тексты хранятся только на этом компьютере.", self.switch("history", s.history, cx, |s, v| s.history = v), p).into_any_element(),
-                setting_row("Очистить историю", &format!("Сейчас в истории {total} {}.", plural(total, "запись", "записи", "записей")), clear, p).into_any_element(),
+                setting_row(&i18n::tr("fset.history"), &i18n::tr("fset.history_desc"), self.switch("history", s.history, cx, |s, v| s.history = v), p).into_any_element(),
+                setting_row(&i18n::tr("fset.clear_history"), &i18n::fmt1("fset.clear_count", &i18n::count_entries(total)), clear, p).into_any_element(),
             ],
             p,
         )
@@ -2563,36 +2707,37 @@ impl MainView {
         let h = hub(cx);
         let (signed_in, signing_in, info) = (h.signed_in, h.signing_in, h.info.clone());
         let line = if signed_in {
-            let mut parts = vec!["перевод"];
+            let mut parts = vec![i18n::tr("acc.cap_translate")];
             if info.write {
-                parts.push("Write");
+                parts.push("Write".to_string());
             }
             if info.documents {
-                parts.push("документы и изображения");
+                parts.push(i18n::tr("acc.cap_docs"));
             }
             if info.targets.is_empty() {
-                "Вход сохранён и продлевается сам.".to_string()
+                i18n::tr("acc.kept_alive")
             } else {
-                format!("Доступно: {}. Языков перевода: {}.", parts.join(", "), info.targets.len())
+                i18n::fmt2("acc.available", &parts.join(", "), &info.targets.len().to_string())
             }
         } else if signing_in {
-            "Войдите в браузере и разрешите доступ программе. Вкладку браузера потом можно закрыть.".to_string()
+            i18n::tr("acc.signing_in")
         } else {
-            "Войдите, чтобы переводить. Подойдёт бесплатный аккаунт DeepL. Ключи API не нужны.".to_string()
+            i18n::tr("acc.signed_out_desc")
         };
         v_flex()
             .gap(px(12.))
-            .child(heading("Аккаунт", p))
+            .child(heading(&i18n::tr("settings.account"), p))
             .child(
                 h_flex()
                     .gap(px(16.))
-                    .p(px(16.))
-                    .rounded(px(8.))
+                    .p(px(18.))
+                    .rounded(px(12.))
                     .border_1()
                     .border_color(p.border)
+                    .bg(p.surface)
                     .child(
                         div()
-                            .size(px(40.))
+                            .size(px(42.))
                             .flex_none()
                             .rounded_full()
                             .bg(if signed_in { p.accent } else { p.disabled })
@@ -2611,18 +2756,17 @@ impl MainView {
                                     .text_size(px(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    // The plan cannot be told through DeepL MCP (it offers glossary tools to free accounts too).
-                                    .child(if signed_in { "Вход выполнен" } else { "Вход не выполнен" }),
+                                    .child(i18n::tr(if signed_in { "acc.signed_in" } else { "acc.signed_out" })),
                             )
                             .child(div().text_size(px(14.)).text_color(p.muted).child(line)),
                     )
                     .child(if signed_in {
-                        button("sign-out", "Выйти").on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::send(Job::SignOut, cx)))
+                        button("sign-out", i18n::tr("btn.sign_out")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::send(Job::SignOut, cx)))
                     } else {
-                        button("account-sign-in", if signing_in { "Отменить вход" } else { "Войти" }).primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::start_sign_in(cx)))
+                        button("account-sign-in", i18n::tr(if signing_in { "btn.cancel_sign_in" } else { "btn.sign_in" })).primary().on_click(cx.listener(|_, _: &ClickEvent, _, cx| hub::start_sign_in(cx)))
                     }),
             )
-            .child(div().text_size(px(12.)).text_color(p.muted).child("DeepL Rust входит через официальный сервер DeepL (MCP) и хранит вход зашифрованным средствами Windows. Пароль программа не видит."))
+            .child(div().text_size(px(12.)).text_color(p.muted).child(i18n::tr("acc.note")))
     }
 
     fn about(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2634,136 +2778,139 @@ impl MainView {
             dir.display().to_string()
         };
         let (working, private) = util::memory_mb();
-        let version = format!("DeepL Rust {} · интерфейс на GPUI Kit {}", env!("CARGO_PKG_VERSION"), crate::KIT_VERSION);
-        let update_line = self.update_status.clone().unwrap_or_else(|| "Новые версии выходят на GitHub.".into());
+        let version = i18n::fmt2("about.subtitle", env!("CARGO_PKG_VERSION"), crate::KIT_VERSION);
+        let update_line = self.update_status.clone().unwrap_or_else(|| i18n::tr("about.updates_desc"));
         let checking = self.update_task.is_some();
         v_flex()
             .gap(px(16.))
             .child(
                 h_flex()
-                    .gap(px(14.))
+                    .gap(px(16.))
+                    .p(px(20.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.surface)
                     .items_center()
-                    .child(img("app/logo.png").size(px(48.)).rounded(px(10.)))
+                    .child(img("app/logo.png").size(px(54.)).rounded(px(12.)))
                     .child(
                         v_flex()
-                            .gap(px(2.))
-                            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("DeepL Rust"))
+                            .gap(px(4.))
+                            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(i18n::tr("app.name")))
                             .child(div().text_size(px(14.)).text_color(p.muted).child(version.clone())),
                     ),
             )
             .child(section(
-            "О программе",
-            vec![
-                setting_row(
-                    "Версия",
-                    &version,
-                    button("version-copy", "Скопировать").icon(ico("copy")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let text = format!("DeepL Rust {}", env!("CARGO_PKG_VERSION"));
-                        if hub(cx).copy(&text) {
-                            this.toast("Скопировано в буфер обмена", cx);
-                        }
-                    })),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Обновления",
-                    &update_line,
-                    h_flex()
-                        .gap(px(8.))
-                        .child(button("update-check", if checking { "Проверяю…" } else { "Проверить наличие обновлений" }).disabled(checking).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_update(cx))))
-                        .child(button("update-page", "Релизы").icon(ico("open")).ghost().on_click(|_, _, _| {
-                            shell::open_url(&update::releases_page());
+                &i18n::tr("settings.about"),
+                vec![
+                    setting_row(
+                        &i18n::tr("about.version"),
+                        &version,
+                        button("version-copy", i18n::tr("btn.copy")).icon(ico("copy")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            let text = format!("DeepL Rust {}", env!("CARGO_PKG_VERSION"));
+                            if hub(cx).copy(&text) {
+                                this.toast(&i18n::tr("toast.copied_clipboard"), cx);
+                            }
                         })),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Сведения о лицензии",
-                    "MIT. Неофициальный клиент: не связан с DeepL SE. Переводы делает ваш аккаунт DeepL.",
-                    button("license", "Открыть").icon(ico("open")).ghost().on_click(|_, _, _| {
-                        shell::open_url(&format!("https://github.com/{}/blob/main/LICENSE", update::repository()));
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row("Память", &format!("{private:.1} МБ личной памяти, {working:.1} МБ рабочий набор"), div(), p).into_any_element(),
-                setting_row(
-                    "Папка данных",
-                    &dir_label,
-                    button("open-data", "Открыть").icon(ico("folder")).on_click(move |_, _, _| {
-                        shell::open_path(&dir);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Выйти из DeepL Rust",
-                    "Ctrl+C+C перестанет работать до следующего запуска.",
-                    button("quit", "Выйти").icon(ico("power")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.defer(hub::quit))),
-                    p,
-                )
-                .into_any_element(),
-            ],
-            p,
-        ))
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        &i18n::tr("about.updates"),
+                        &update_line,
+                        h_flex()
+                            .gap(px(8.))
+                            .child(button("update-check", i18n::tr(if checking { "upd.checking" } else { "about.check_updates" })).disabled(checking).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_update(cx))))
+                            .child(button("update-page", i18n::tr("about.releases")).icon(ico("open")).ghost().on_click(|_, _, _| {
+                                shell::open_url(&update::releases_page());
+                            })),
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        &i18n::tr("about.license"),
+                        &i18n::tr("about.license_desc"),
+                        button("license", i18n::tr("btn.open")).icon(ico("open")).ghost().on_click(|_, _, _| {
+                            shell::open_url(&format!("https://github.com/{}/blob/main/LICENSE", update::repository()));
+                        }),
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(&i18n::tr("about.memory"), &i18n::fmt2("about.memory_fmt", &format!("{private:.1}"), &format!("{working:.1}")), div(), p).into_any_element(),
+                    setting_row(
+                        &i18n::tr("about.data_dir"),
+                        &dir_label,
+                        button("open-data", i18n::tr("btn.open")).icon(ico("folder")).on_click(move |_, _, _| {
+                            shell::open_path(&dir);
+                        }),
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        &i18n::tr("about.quit"),
+                        &i18n::tr("about.quit_desc"),
+                        button("quit", i18n::tr("btn.quit")).icon(ico("power")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.defer(hub::quit))),
+                        p,
+                    )
+                    .into_any_element(),
+                ],
+                p,
+            ))
     }
 }
 
-/// DeepL's menu under ☰: the account and what it gives, then the account page, settings, help,
-/// about, privacy, sign-out and exit. DeepL's advertising of paid plans is left out.
 fn main_menu(menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let (signed_in, write) = { let h = hub(cx); (h.signed_in, h.info.write || h.info.targets.is_empty()) };
     let menu = menu
         .min_w(px(340.))
         .item(PopupMenuItem::element(move |_, cx| account_card(signed_in, write, cx)))
         .separator()
-        .link("Аккаунт DeepL", "https://www.deepl.com/your-account")
-        .item(PopupMenuItem::new("Настройки").on_click(|_, _, cx| hub::open_settings(0, cx)))
-        .item(PopupMenuItem::new("Сочетания клавиш").on_click(|_, _, cx| hub::open_settings(1, cx)))
+        .link(i18n::tr("menu.account"), "https://www.deepl.com/your-account")
+        .item(PopupMenuItem::new(i18n::tr("menu.settings")).on_click(|_, _, cx| hub::open_settings(0, cx)))
+        .item(PopupMenuItem::new(i18n::tr("settings.shortcuts")).on_click(|_, _, cx| hub::open_settings(1, cx)))
         .separator()
-        .link("Справочный центр DeepL", "https://support.deepl.com")
-        .item(PopupMenuItem::new("О программе").on_click(|_, _, cx| hub::open_settings(6, cx)))
-        .link("Конфиденциальность данных", "https://www.deepl.com/privacy")
+        .link(i18n::tr("menu.help"), "https://support.deepl.com")
+        .item(PopupMenuItem::new(i18n::tr("settings.about")).on_click(|_, _, cx| hub::open_settings(6, cx)))
+        .link(i18n::tr("menu.privacy"), "https://www.deepl.com/privacy")
         .separator();
     let menu = if signed_in {
-        menu.item(PopupMenuItem::new("Выйти из аккаунта").icon(ico("power")).on_click(|_, _, cx| hub::send(Job::SignOut, cx)))
+        menu.item(PopupMenuItem::new(i18n::tr("menu.sign_out_acc")).icon(ico("power")).on_click(|_, _, cx| hub::send(Job::SignOut, cx)))
     } else {
-        menu.item(PopupMenuItem::new("Войти").icon(ico("user")).on_click(|_, _, cx| hub::start_sign_in(cx)))
+        menu.item(PopupMenuItem::new(i18n::tr("btn.sign_in")).icon(ico("user")).on_click(|_, _, cx| hub::start_sign_in(cx)))
     };
-    menu.item(PopupMenuItem::new("Выход").on_click(|_, _, cx| cx.defer(hub::quit)))
+    menu.item(PopupMenuItem::new(i18n::tr("btn.quit")).on_click(|_, _, cx| cx.defer(hub::quit)))
 }
 
-/// The top of the menu: the account and the two products, as DeepL draws them.
 fn account_card(signed_in: bool, write: bool, cx: &App) -> AnyElement {
     let p = pal(cx);
-    let row = |name: &str, state: &str| {
+    let row = |name: String, state: String| {
         h_flex()
             .w_full()
             .px(px(16.))
             .py(px(12.))
-            .child(div().flex_1().text_size(px(15.)).text_color(p.text).child(name.to_string()))
-            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(state.to_string()))
+            .child(div().flex_1().text_size(px(15.)).text_color(p.text).child(name))
+            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(state))
     };
     let (translator, writer) = if signed_in {
-        ("подключён", if write { "подключён" } else { "нет в аккаунте" })
+        (i18n::tr("menu.state_connected"), i18n::tr(if write { "menu.state_connected" } else { "menu.state_unavailable" }))
     } else {
-        ("нужен вход", "нужен вход")
+        let s = i18n::tr("menu.state_sign_in");
+        (s.clone(), s)
     };
     v_flex()
         .w_full()
         .gap(px(10.))
         .py(px(6.))
-        .child(div().text_size(px(15.)).text_color(p.text).child(if signed_in { "Аккаунт DeepL" } else { "Вход в DeepL не выполнен" }))
+        .child(div().text_size(px(15.)).text_color(p.text).child(i18n::tr(if signed_in { "menu.card_signed_in" } else { "menu.card_signed_out" })))
         .child(
             v_flex()
                 .w_full()
                 .rounded(px(8.))
                 .border_1()
                 .border_color(p.line)
-                .child(row("DeepL Переводчик", translator))
+                .child(row(i18n::tr("menu.product_translator"), translator))
                 .child(div().mx(px(16.)).h(px(1.)).bg(p.line))
-                .child(row("DeepL Write", writer)),
+                .child(row(i18n::tr("menu.product_write"), writer)),
         )
         .into_any_element()
 }
