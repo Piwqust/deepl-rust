@@ -245,14 +245,14 @@ unsafe fn create_window() -> Result<HWND, String> {
     let window = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), wide("DeepL Rust").as_ptr(), WS_POPUP,
         0, 0, 0, 0, null_mut(), null_mut(), instance, null());
     if window.is_null() {
-        return Err(format!("системное окно не создано: {}", GetLastError()));
+        return Err(crate::i18n::fmt1("err.sys_window", &GetLastError().to_string()));
     }
     let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
     if RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) == 0 {
-        return Err(format!("не удалось подключиться к клавиатуре: {}", GetLastError()));
+        return Err(crate::i18n::fmt1("err.raw_input", &GetLastError().to_string()));
     }
     if AddClipboardFormatListener(window) == 0 {
-        return Err(format!("не удалось следить за буфером обмена: {}", GetLastError()));
+        return Err(crate::i18n::fmt1("err.clip_listener", &GetLastError().to_string()));
     }
     Ok(window)
 }
@@ -298,7 +298,8 @@ unsafe fn add_tray(window: HWND, action: NOTIFY_ICON_MESSAGE) {
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = app_icon();
     let tooltip = TOOLTIP.lock().map(|t| t.clone()).unwrap_or_default();
-    copy_into(&mut data.szTip, if tooltip.is_empty() { "DeepL Rust: Ctrl+C+C переводит" } else { &tooltip });
+    let default_tip = crate::i18n::tr("tray.ready");
+    copy_into(&mut data.szTip, if tooltip.is_empty() { &default_tip } else { &tooltip });
     Shell_NotifyIconW(action, &data);
     if action == NIM_ADD {
         data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
@@ -327,14 +328,14 @@ unsafe fn tray_menu(window: HWND) {
     let add = |id: usize, text: &str, flags: u32| {
         AppendMenuW(menu, MF_STRING | flags, id, wide(text).as_ptr());
     };
-    add(MENU_OPEN, "Открыть DeepL Rust", 0);
-    add(MENU_CLIPBOARD, "Перевести буфер обмена", 0);
-    add(MENU_SCREEN, "Перевести со снимка экрана", 0);
+    add(MENU_OPEN, &crate::i18n::tr("tray.open"), 0);
+    add(MENU_CLIPBOARD, &crate::i18n::tr("tray.clipboard"), 0);
+    add(MENU_SCREEN, &crate::i18n::tr("tray.screen"), 0);
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     add(MENU_GESTURE, "Ctrl+C+C", if GESTURE_ON.load(Ordering::SeqCst) { MF_CHECKED } else { 0 });
-    add(MENU_SETTINGS, "Настройки", 0);
+    add(MENU_SETTINGS, &crate::i18n::tr("menu.settings"), 0);
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
-    add(MENU_QUIT, "Выход", 0);
+    add(MENU_QUIT, &crate::i18n::tr("btn.quit"), 0);
     SetMenuDefaultItem(menu, MENU_OPEN as u32, 0);
     let mut cursor = POINT { x: 0, y: 0 };
     GetCursorPos(&mut cursor);

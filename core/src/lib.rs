@@ -12,6 +12,7 @@ pub mod diff;
 #[cfg(test)]
 mod flow_test;
 pub mod history;
+pub mod i18n;
 pub mod lang;
 pub mod net;
 pub mod settings;

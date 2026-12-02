@@ -71,29 +71,15 @@ pub fn snippet(text: &str, limit: usize) -> String {
     }
 }
 
-/// "5 мин назад", "вчера 14:02" and so on, for the history list.
+/// Localized relative timestamp ("just now", "5 min ago", "yesterday", etc.) for the history list.
 pub fn ago(then: u64, now: u64) -> String {
     let seconds = now.saturating_sub(then);
     match seconds {
-        0..=59 => "только что".into(),
-        60..=3599 => format!("{} мин назад", seconds / 60),
-        3600..=86_399 => format!("{} ч назад", seconds / 3600),
-        86_400..=172_799 => "вчера".into(),
-        _ => format!("{} дн назад", seconds / 86_400),
-    }
-}
-
-/// Russian plural form: 1 символ, 2 символа, 5 символов.
-pub fn plural<'a>(n: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
-    let (tens, units) = (n % 100, n % 10);
-    if (11..=14).contains(&tens) {
-        many
-    } else if units == 1 {
-        one
-    } else if (2..=4).contains(&units) {
-        few
-    } else {
-        many
+        0..=59 => crate::i18n::tr("time.just_now"),
+        60..=3599 => crate::i18n::fmt1("time.min_ago", &(seconds / 60).to_string()),
+        3600..=86_399 => crate::i18n::fmt1("time.hr_ago", &(seconds / 3600).to_string()),
+        86_400..=172_799 => crate::i18n::tr("time.yesterday"),
+        _ => crate::i18n::fmt1("time.days_ago", &(seconds / 86_400).to_string()),
     }
 }
 
@@ -102,15 +88,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snippets_and_plurals() {
+    fn snippets_and_relative_times() {
         assert_eq!(snippet("  a\n b   c ", 10), "a b c");
         assert_eq!(snippet("abcdefghijk", 5), "abcd…");
-        assert_eq!(plural(1, "символ", "символа", "символов"), "символ");
-        assert_eq!(plural(3, "символ", "символа", "символов"), "символа");
-        assert_eq!(plural(12, "символ", "символа", "символов"), "символов");
-        assert_eq!(plural(21, "символ", "символа", "символов"), "символ");
-        assert_eq!(ago(100, 100), "только что");
-        assert_eq!(ago(0, 7200), "2 ч назад");
+        assert_eq!(ago(100, 100), "just now");
+        assert_eq!(ago(0, 7200), "2 hr ago");
     }
 
     #[test]

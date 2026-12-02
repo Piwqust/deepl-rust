@@ -110,7 +110,7 @@ pub struct Settings {
     pub inject_copy: bool,
     pub write_hotkey: Option<Hotkey>,
     pub screen_hotkey: Option<Hotkey>,
-    /// «Перевод при письме»: translate the selected text and put the translation in its place.
+    /// «Translate while writing»: translate the selected text and put the translation in its place.
     pub replace_hotkey: Option<Hotkey>,
     /// Program file names in which shortcuts are ignored, lower case.
     pub blocked_apps: Vec<String>,
@@ -119,6 +119,8 @@ pub struct Settings {
     /// Translate while typing in the main window.
     pub live: bool,
     pub live_delay_ms: u64,
+    /// Interface language code (one of `i18n::UI_LANGS`), defaulting to `"en"`.
+    pub ui_lang: String,
     /// "system", "light" or "dark".
     pub theme: String,
     pub font_size: u32,
@@ -158,8 +160,8 @@ impl Default for Settings {
         Settings {
             target: "auto".into(),
             source: "auto".into(),
-            main: "RU".into(),
-            second: "EN-US".into(),
+            main: "EN-US".into(),
+            second: "DE".into(),
             formality: "default".into(),
             recent: Vec::new(),
             gesture: true,
@@ -174,6 +176,7 @@ impl Default for Settings {
             close: "keep".into(),
             live: true,
             live_delay_ms: 650,
+            ui_lang: "en".into(),
             theme: "system".into(),
             font_size: 16,
             popup_hides_on_blur: true,
@@ -215,6 +218,7 @@ impl Settings {
         if !["keep", "quit", "ask"].contains(&settings.close.as_str()) {
             settings.close = "keep".into();
         }
+        settings.ui_lang = crate::i18n::normalize(&settings.ui_lang).into();
         settings
     }
 
@@ -250,7 +254,8 @@ mod tests {
         let settings = Settings::load(&store);
         assert_eq!(settings.target, "DE");
         assert_eq!(settings.font_size, 22);
-        assert_eq!(settings.main, "RU");
+        assert_eq!(settings.main, "EN-US");
+        assert_eq!(settings.ui_lang, "en");
         assert_eq!(settings.write_hotkey, Some(DEFAULT_WRITE_HOTKEY));
         settings.save(&store);
         assert_eq!(Settings::load(&store), settings);

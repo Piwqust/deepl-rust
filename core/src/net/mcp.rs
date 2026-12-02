@@ -78,7 +78,7 @@ impl Mcp {
             }
         }
         if tools.is_empty() {
-            return Err(McpError::server("DeepL не дал ни одного инструмента для этого аккаунта"));
+            return Err(McpError::server(crate::i18n::tr("err.deepl_no_tools")));
         }
         self.tools = tools;
         Ok(())
@@ -124,12 +124,12 @@ impl Mcp {
             }
             401 => Err(McpError::Unauthorized),
             404 if session.is_some() => Err(McpError::SessionExpired),
-            429 => Err(McpError::Server { message: "DeepL просит подождать: слишком много запросов".into(), retryable: true }),
-            456 => Err(McpError::server("лимит символов вашего тарифа DeepL исчерпан")),
+            429 => Err(McpError::Server { message: crate::i18n::tr("err.deepl_rate_limit"), retryable: true }),
+            456 => Err(McpError::server(crate::i18n::tr("err.deepl_char_limit"))),
             status => {
                 let body = response.text().unwrap_or_default();
                 let detail: String = body.chars().take(200).collect();
-                Err(McpError::Server { message: format!("DeepL ответил кодом {status}. {detail}").trim().into(), retryable: status >= 500 })
+                Err(McpError::Server { message: crate::i18n::fmt2("err.deepl_status", &status.to_string(), &detail).trim().into(), retryable: status >= 500 })
             }
         }
     }
@@ -150,10 +150,11 @@ impl Mcp {
             read_event_stream(&mut response, id)?
         } else {
             let body = response.text().map_err(McpError::Network)?;
-            serde_json::from_str(&body).map_err(|_| McpError::server("ответ DeepL не в формате JSON"))?
+            serde_json::from_str(&body).map_err(|_| McpError::server(crate::i18n::tr("err.deepl_bad_json")))?
         };
         if let Some(error) = answer.get("error") {
-            let text = error["message"].as_str().unwrap_or("неизвестная ошибка");
+            let fallback = crate::i18n::tr("err.unknown");
+            let text = error["message"].as_str().unwrap_or(&fallback);
             return Err(McpError::server(format!("DeepL: {text}")));
         }
         Ok(answer["result"].clone())
@@ -176,7 +177,7 @@ fn read_event_stream(response: &mut Response, id: u64) -> Result<Value, McpError
             return Ok(message);
         }
         if n == 0 || buffer.len() > MAX_ANSWER {
-            return Err(McpError::server("поток DeepL закончился без ответа"));
+            return Err(McpError::server(crate::i18n::tr("err.deepl_stream_end")));
         }
     }
 }
@@ -215,14 +216,15 @@ pub(crate) fn payload(result: &Value) -> Result<Value, McpError> {
     };
     // DeepL reports failures as {"error": {"message", "retryable"}}, with or without isError.
     if let Some(error) = value.get("error").filter(|e| e.is_object()) {
-        let message = error["message"].as_str().unwrap_or("DeepL не смог выполнить запрос");
+        let fallback = crate::i18n::tr("err.deepl_failed");
+        let message = error["message"].as_str().unwrap_or(&fallback);
         return Err(McpError::Server {
             message: format!("DeepL: {message}"),
             retryable: error["retryable"].as_bool().unwrap_or(false),
         });
     }
     if result["isError"] == true {
-        let message = if joined.trim().is_empty() { "DeepL не смог выполнить запрос".to_string() } else { format!("DeepL: {}", joined.trim()) };
+        let message = if joined.trim().is_empty() { crate::i18n::tr("err.deepl_failed") } else { format!("DeepL: {}", joined.trim()) };
         return Err(McpError::server(message));
     }
     Ok(value)

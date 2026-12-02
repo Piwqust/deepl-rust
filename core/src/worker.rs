@@ -231,9 +231,9 @@ fn spawn_document(account: Arc<Mutex<Account>>, emit: Emit, job: Job) {
 #[allow(clippy::too_many_arguments)]
 fn run_document(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path::Path, target: &str, formality: &str, save: &Save, by_deepl: bool)
     -> Result<DocState, String> {
-    let lock = || account.lock().map_err(|_| "внутренняя ошибка".to_string());
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("у файла нет имени")?.to_string();
-    let size = std::fs::metadata(path).map_err(|e| format!("файл не найден: {e}"))?.len();
+    let lock = || account.lock().map_err(|_| crate::i18n::tr("err.internal"));
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| crate::i18n::tr("err.no_filename"))?.to_string();
+    let size = std::fs::metadata(path).map_err(|e| crate::i18n::fmt1("err.file_not_found", &e.to_string()))?.len();
     // Pictures and plain text never go to DeepL's document translation: it bills every file as
     // tens of thousands of characters and soon runs out on a free plan. Their text is read here
     // and translated as text, which counts only the characters there are.
@@ -241,7 +241,7 @@ fn run_document(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path
         return run_as_text(account, emit, id, path, target, formality, save);
     }
     if size > 30 * 1024 * 1024 {
-        return Err("файл больше 30 МБ".into());
+        return Err(crate::i18n::tr("err.file_too_large_30"));
     }
     emit(Event::Document { id, state: DocState::Uploading });
     let start = lock()?.upload_start(&name, target, formality).map_err(|e| e.message())?;
@@ -263,7 +263,7 @@ fn run_document(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path
             }
         }
         if started.elapsed() > Duration::from_secs(20 * 60) {
-            return Err("DeepL переводит файл слишком долго".into());
+            return Err(crate::i18n::tr("err.doc_timeout"));
         }
     }
     emit(Event::Document { id, state: DocState::Downloading });
@@ -281,25 +281,27 @@ fn run_document(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path
 }
 
 /// What a picture whose text Windows could not read fails with; the window offers DeepL then.
-pub const NO_TEXT_IN_PICTURE: &str = "Windows не нашла текст на изображении: декоративные шрифты и надписи с эффектами она не читает.";
+pub fn no_text_in_picture() -> String {
+    crate::i18n::tr("err.no_text_in_picture")
+}
 
 /// A picture (its text read by Windows) or a plain text file, translated as text and saved beside
-/// it as "<name> (RU).txt".
+/// it as "<name> (DE).txt".
 fn run_as_text(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path::Path, target: &str, formality: &str, save: &Save)
     -> Result<DocState, String> {
-    let lock = || account.lock().map_err(|_| "внутренняя ошибка".to_string());
+    let lock = || account.lock().map_err(|_| crate::i18n::tr("err.internal"));
     let image = crate::sys::shell::is_image(path);
     let started = Instant::now();
     let source = if image {
-        emit(Event::Document { id, state: DocState::Working { label: "Распознаю текст на изображении".into(), seconds_left: None } });
+        emit(Event::Document { id, state: DocState::Working { label: crate::i18n::tr("status.ocr"), seconds_left: None } });
         crate::sys::ocr::recognize_file(path)?
     } else {
         read_text_file(path)?
     };
     if source.trim().is_empty() {
-        return Err(if image { NO_TEXT_IN_PICTURE } else { "В файле нет текста." }.into());
+        return Err(if image { no_text_in_picture() } else { crate::i18n::tr("err.empty_file") });
     }
-    emit(Event::Document { id, state: DocState::Working { label: "Перевожу".into(), seconds_left: None } });
+    emit(Event::Document { id, state: DocState::Working { label: crate::i18n::tr("status.translating"), seconds_left: None } });
     let done = lock()?.translate(&source, target, "auto", ("", ""), formality).map_err(|e| e.message())?;
     let text = done.translation.text;
     let file = path.with_extension("txt");
@@ -308,7 +310,7 @@ fn run_as_text(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path:
         Save::Folder(dir) => output_path(&file, target, Some(dir)),
         Save::Exact(chosen) => chosen.clone(),
     };
-    std::fs::write(&output, text.as_bytes()).map_err(|e| format!("перевод не сохранён: {e}"))?;
+    std::fs::write(&output, text.as_bytes()).map_err(|e| crate::i18n::fmt1("err.save_failed", &e.to_string()))?;
     if let Ok(guard) = account.lock() {
         guard.store.log(&format!("{} of {} characters translated as text into {target} in {} ms",
             if image { "picture" } else { "text file" }, source.chars().count(), started.elapsed().as_millis()));
@@ -319,7 +321,7 @@ fn run_as_text(account: &Mutex<Account>, emit: &Emit, id: u64, path: &std::path:
 
 /// A text file in UTF-8 or UTF-16 (with its byte order mark), as Notepad saves them.
 fn read_text_file(path: &std::path::Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("файл не читается: {e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| crate::i18n::fmt1("err.file_read", &e.to_string()))?;
     let utf16 = |little: bool| {
         let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|c| if little { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) }).collect();
         String::from_utf16_lossy(&units)
@@ -336,17 +338,15 @@ fn read_text_file(path: &std::path::Path) -> Result<String, String> {
 pub fn upload_refused(status: u16, body: &str) -> String {
     let lower = body.to_lowercase();
     match status {
-        402 | 456 => "Лимит тарифа DeepL на перевод файлов исчерпан. Он обновится в новом расчётном периоде; \
-                      остаток виден в аккаунте DeepL. Перевод текста при этом работает."
-            .into(),
-        _ if lower.contains("quota") || lower.contains("limit reached") => "Лимит тарифа DeepL исчерпан. Остаток виден в аккаунте DeepL.".into(),
-        429 => "DeepL просит подождать: слишком много запросов. Попробуйте через минуту.".into(),
-        413 => "Файл слишком большой для DeepL.".into(),
-        400 | 415 => "DeepL не переводит файлы такого вида.".into(),
-        401 | 403 => "DeepL не пустил файл: войдите в аккаунт заново.".into(),
+        402 | 456 => crate::i18n::tr("err.doc_quota"),
+        _ if lower.contains("quota") || lower.contains("limit reached") => crate::i18n::tr("err.quota_general"),
+        429 => crate::i18n::tr("err.rate_limit"),
+        413 => crate::i18n::tr("err.upload_too_large"),
+        400 | 415 => crate::i18n::tr("err.upload_unsupported"),
+        401 | 403 => crate::i18n::tr("err.upload_auth"),
         _ => {
             let detail: String = body.chars().take(120).collect();
-            format!("DeepL не принял файл (код {status}). {detail}").trim_end().to_string()
+            crate::i18n::fmt2("err.upload_status", &status.to_string(), &detail).trim_end().to_string()
         }
     }
 }
@@ -373,9 +373,9 @@ mod tests {
     #[test]
     fn quota_refusal_is_explained() {
         let message = upload_refused(402, r#"{"error":"Character/quota limit reached."}"#);
-        assert!(message.contains("Лимит"), "{message}");
+        assert!(message.to_lowercase().contains("quota"), "{message}");
         assert!(!message.contains("402"));
-        assert!(upload_refused(500, "boom").contains("код 500"));
+        assert!(upload_refused(500, "boom").contains("500"));
     }
 
     #[test]

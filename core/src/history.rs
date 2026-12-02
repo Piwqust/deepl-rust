@@ -172,7 +172,7 @@ pub fn to_csv(entries: &[&Entry]) -> String {
     fn cell(text: &str) -> String {
         format!("\"{}\"", text.replace('"', "\"\""))
     }
-    let mut out = String::from("\u{feff}Исходный язык,Язык перевода,Исходный текст,Переведенный текст\r\n");
+    let mut out = format!("\u{feff}{}\r\n", crate::i18n::tr("history.csv_header"));
     for e in entries {
         let from = if e.from.is_empty() { String::new() } else { crate::lang::name(&e.from) };
         let to = if e.kind == "translate" { crate::lang::name(&e.to) } else { from.clone() };
@@ -187,11 +187,11 @@ mod csv_tests {
 
     #[test]
     fn csv_quotes_cells() {
-        let e = Entry { id: 1, time: 0, kind: "translate".into(), source: "Say \"hi\", Bob".into(), result: "Скажи «привет»\nБоб".into(),
-            from: "EN".into(), to: "RU".into(), starred: true };
+        let e = Entry { id: 1, time: 0, kind: "translate".into(), source: "Say \"hi\", Bob".into(), result: "Hallo \"Welt\"\nBob".into(),
+            from: "EN".into(), to: "DE".into(), starred: true };
         let csv = to_csv(&[&e]);
         assert!(csv.starts_with('\u{feff}'));
         assert!(csv.contains("\"Say \"\"hi\"\", Bob\""));
-        assert!(csv.contains("\"Скажи «привет»\nБоб\""));
+        assert!(csv.contains("\"Hallo \"\"Welt\"\"\nBob\""));
     }
 }

@@ -55,7 +55,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     unsafe {
         let mut handle: HKEY = null_mut();
         if RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_SET_VALUE, &mut handle) != 0 {
-            return Err("нет доступа к автозапуску".into());
+            return Err(crate::i18n::tr("err.autostart_access"));
         }
         let status = if on {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -67,7 +67,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         };
         RegCloseKey(handle);
         if status != 0 {
-            return Err(format!("автозапуск не изменён: код {status}"));
+            return Err(crate::i18n::fmt1("err.autostart_code", &status.to_string()));
         }
     }
     Ok(())
@@ -140,18 +140,20 @@ pub fn is_image(path: &Path) -> bool {
 }
 
 pub fn pick_document(owner: HWND) -> Option<PathBuf> {
-    pick_file(owner, "Файл для перевода", "Документы", DOCUMENT_TYPES)
+    pick_file(owner, &crate::i18n::tr("dlg.pick_doc"), &crate::i18n::tr("dlg.docs"), DOCUMENT_TYPES)
 }
 
 pub fn pick_image(owner: HWND) -> Option<PathBuf> {
-    pick_file(owner, "Изображение для перевода", "Изображения", IMAGE_TYPES)
+    pick_file(owner, &crate::i18n::tr("dlg.pick_img"), &crate::i18n::tr("dlg.imgs"), IMAGE_TYPES)
 }
 
 /// The standard "Save as" dialog, for the download location "ask every time".
 pub fn pick_save(owner: HWND, suggested: &Path) -> Option<PathBuf> {
-    let title = wide("Сохранить перевод");
+    let title = wide(&crate::i18n::tr("dlg.save_title"));
     let extension = suggested.extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
-    let filter: Vec<u16> = format!("Файл .{extension}\0*.{extension}\0Все файлы\0*.*\0\0").encode_utf16().collect();
+    let label = crate::i18n::fmt1("dlg.file_ext", &extension);
+    let all = crate::i18n::tr("dlg.all_files");
+    let filter: Vec<u16> = format!("{label}\0*.{extension}\0{all}\0*.*\0\0").encode_utf16().collect();
     let mut buffer = vec![0u16; 4096];
     let start: Vec<u16> = suggested.display().to_string().encode_utf16().collect();
     buffer[..start.len().min(4000)].copy_from_slice(&start[..start.len().min(4000)]);
@@ -174,7 +176,7 @@ pub fn pick_save(owner: HWND, suggested: &Path) -> Option<PathBuf> {
 pub fn pick_folder(owner: HWND) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW};
-    let title = wide("Папка для переведённых файлов");
+    let title = wide(&crate::i18n::tr("dlg.pick_folder"));
     let mut info: BROWSEINFOW = unsafe { std::mem::zeroed() };
     info.hwndOwner = owner;
     info.lpszTitle = title.as_ptr();
@@ -198,7 +200,8 @@ pub fn pick_folder(owner: HWND) -> Option<PathBuf> {
 /// The standard "Open file" dialog. Runs its own message loop; returns None when cancelled.
 fn pick_file(owner: HWND, title: &str, kind: &str, types: &[&str]) -> Option<PathBuf> {
     let patterns = types.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-    let filter: Vec<u16> = format!("{kind}\0{patterns}\0Все файлы\0*.*\0\0").encode_utf16().collect();
+    let all = crate::i18n::tr("dlg.all_files");
+    let filter: Vec<u16> = format!("{kind}\0{patterns}\0{all}\0*.*\0\0").encode_utf16().collect();
     let title = wide(title);
     let mut buffer = vec![0u16; 4096];
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };

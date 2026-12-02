@@ -27,7 +27,7 @@ impl Error {
     pub fn message(&self) -> String {
         match self {
             Error::NeedSignIn(m) | Error::Message(m) => m.clone(),
-            Error::Cancelled => "Вход отменён.".into(),
+            Error::Cancelled => crate::i18n::tr("err.auth_cancelled"),
         }
     }
 
@@ -146,13 +146,13 @@ impl Account {
     }
 
     fn access_token(&mut self, renew: bool) -> Result<String, Error> {
-        let tokens = self.tokens.clone().ok_or_else(|| Error::NeedSignIn("Войдите в аккаунт DeepL.".into()))?;
+        let tokens = self.tokens.clone().ok_or_else(|| Error::NeedSignIn(crate::i18n::tr("err.need_sign_in")))?;
         if !renew && tokens.expires_at > crate::util::now() + 60 {
             return Ok(tokens.access);
         }
         let (Some(refresh), Some(client)) = (tokens.refresh, self.saved_client()) else {
             self.forget();
-            return Err(Error::NeedSignIn("Вход устарел, войдите ещё раз.".into()));
+            return Err(Error::NeedSignIn(crate::i18n::tr("err.session_expired")));
         };
         match oauth::refresh(&self.http, &client, &refresh) {
             Ok(renewed) => {
@@ -164,10 +164,10 @@ impl Account {
             Err(Failure::Rejected { code, .. }) => {
                 self.store.log(&format!("renewal rejected: {code}"));
                 self.forget();
-                Err(Error::NeedSignIn("DeepL больше не принимает этот вход, войдите ещё раз.".into()))
+                Err(Error::NeedSignIn(crate::i18n::tr("err.sign_in_rejected")))
             }
             // No network is not a reason to lose the sign-in.
-            Err(Failure::Other(message)) => Err(Error::Message(format!("Нет связи с DeepL: {message}"))),
+            Err(Failure::Other(message)) => Err(Error::Message(crate::i18n::fmt1("err.no_connection", &message))),
         }
     }
 
@@ -189,7 +189,7 @@ impl Account {
                 }
                 Err(McpError::Unauthorized) => {
                     self.forget();
-                    return Err(Error::NeedSignIn("DeepL не принял вход, войдите ещё раз.".into()));
+                    return Err(Error::NeedSignIn(crate::i18n::tr("err.sign_in_rejected")));
                 }
                 Err(McpError::SessionExpired) if !reconnected => {
                     reconnected = true;
@@ -204,8 +204,8 @@ impl Account {
                     resent = true;
                     std::thread::sleep(Duration::from_millis(700));
                 }
-                Err(McpError::SessionExpired) => return Err(Error::Message("DeepL сбрасывает соединение.".into())),
-                Err(McpError::Network(m)) => return Err(Error::Message(format!("Нет связи с DeepL: {m}"))),
+                Err(McpError::SessionExpired) => return Err(Error::Message(crate::i18n::tr("err.conn_reset"))),
+                Err(McpError::Network(m)) => return Err(Error::Message(crate::i18n::fmt1("err.no_connection", &m))),
                 Err(McpError::Server { message, .. }) => return Err(Error::Message(message)),
             }
         }
@@ -315,7 +315,7 @@ impl Account {
         let value = self.call(deepl::TOOL_DOWNLOAD, json!({ "sessionId": session }))?;
         let links = deepl::read_download(&value);
         if links.is_empty() {
-            return Err(Error::Message("DeepL не дал ссылку на готовый файл".into()));
+            return Err(Error::Message(crate::i18n::tr("err.no_download_link")));
         }
         Ok(links)
     }

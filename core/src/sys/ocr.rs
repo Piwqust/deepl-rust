@@ -52,7 +52,7 @@ fn engines() -> Result<Vec<OcrEngine>, String> {
         }
     }
     if out.is_empty() {
-        out.push(OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| fail("распознавание текста недоступно", e))?);
+        out.push(OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| fail(&crate::i18n::tr("err.ocr_unavailable"), e))?);
     }
     Ok(out)
 }
@@ -71,9 +71,9 @@ fn read_best(engines: &[OcrEngine], bitmap: &SoftwareBitmap) -> Result<Vec<Strin
 }
 
 fn read_lines(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Result<Vec<String>, String> {
-    let result = engine.RecognizeAsync(bitmap).map_err(|e| fail("распознавание", e))?.join().map_err(|e| fail("распознавание", e))?;
+    let result = engine.RecognizeAsync(bitmap).map_err(|e| fail("recognition", e))?.join().map_err(|e| fail("recognition", e))?;
     let mut lines = Vec::new();
-    for line in result.Lines().map_err(|e| fail("строки", e))? {
+    for line in result.Lines().map_err(|e| fail("lines", e))? {
         lines.push(line.Text().map(|t| t.to_string()).unwrap_or_default());
     }
     Ok(lines)
@@ -87,11 +87,11 @@ pub fn recognize_file(path: &Path) -> Result<String, String> {
     let max = OcrEngine::MaxImageDimension().unwrap_or(10_000);
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
         .and_then(|op| op.join())
-        .map_err(|e| fail("файл не открывается", e))?;
-    let stream = file.OpenAsync(FileAccessMode::Read).and_then(|op| op.join()).map_err(|e| fail("файл не читается", e))?;
-    let decoder = BitmapDecoder::CreateAsync(&stream).and_then(|op| op.join()).map_err(|e| fail("это не изображение", e))?;
+        .map_err(|e| fail(&crate::i18n::tr("err.ocr_open"), e))?;
+    let stream = file.OpenAsync(FileAccessMode::Read).and_then(|op| op.join()).map_err(|e| fail(&crate::i18n::tr("err.ocr_read"), e))?;
+    let decoder = BitmapDecoder::CreateAsync(&stream).and_then(|op| op.join()).map_err(|e| fail(&crate::i18n::tr("err.ocr_not_image"), e))?;
     let (width, height) = (decoder.PixelWidth().unwrap_or(0), decoder.PixelHeight().unwrap_or(0));
-    let transform = BitmapTransform::new().map_err(|e| fail("изображение", e))?;
+    let transform = BitmapTransform::new().map_err(|e| fail("image", e))?;
     let (mut w, mut h) = (width, height);
     if width > max || height > max {
         let ratio = max as f64 / width.max(height) as f64;
@@ -104,7 +104,7 @@ pub fn recognize_file(path: &Path) -> Result<String, String> {
             ExifOrientationMode::RespectExifOrientation, ColorManagementMode::DoNotColorManage)
         .and_then(|op| op.join())
         .and_then(|data| data.DetachPixelData())
-        .map_err(|e| fail("изображение не декодируется", e))?
+        .map_err(|e| fail(&crate::i18n::tr("err.ocr_decode"), e))?
         .to_vec();
     // Windows reads plain print best. Large, decorative or light-on-dark lettering often comes out
     // empty as it is, so a plainer copy is tried next: smaller, grey, contrast stretched, dark on light.
@@ -124,11 +124,11 @@ pub fn recognize_file(path: &Path) -> Result<String, String> {
 }
 
 fn bitmap_of(bgra: &[u8], width: u32, height: u32) -> Result<SoftwareBitmap, String> {
-    let writer = DataWriter::new().map_err(|e| fail("буфер", e))?;
-    writer.WriteBytes(bgra).map_err(|e| fail("буфер", e))?;
-    let buffer = writer.DetachBuffer().map_err(|e| fail("буфер", e))?;
+    let writer = DataWriter::new().map_err(|e| fail("buffer", e))?;
+    writer.WriteBytes(bgra).map_err(|e| fail("buffer", e))?;
+    let buffer = writer.DetachBuffer().map_err(|e| fail("buffer", e))?;
     SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, width as i32, height as i32, BitmapAlphaMode::Premultiplied)
-        .map_err(|e| fail("изображение", e))
+        .map_err(|e| fail("image", e))
 }
 
 /// Shrinks a picture so that its longer side is at most `side`, averaging the pixels it merges.
@@ -211,14 +211,14 @@ pub fn recognize(bgra: &[u8], width: u32, height: u32) -> Result<String, String>
     let scale = if height < 40 { 2 } else { 1 };
     let (pixels, width, height) = if scale > 1 { upscale(bgra, width, height, scale) } else { (bgra.to_vec(), width, height) };
     if width > max || height > max {
-        return Err(format!("область слишком большая: больше {max} точек"));
+        return Err(crate::i18n::fmt1("err.ocr_too_big", &max.to_string()));
     }
-    let writer = DataWriter::new().map_err(|e| fail("буфер", e))?;
-    writer.WriteBytes(&pixels).map_err(|e| fail("буфер", e))?;
-    let buffer = writer.DetachBuffer().map_err(|e| fail("буфер", e))?;
+    let writer = DataWriter::new().map_err(|e| fail("buffer", e))?;
+    writer.WriteBytes(&pixels).map_err(|e| fail("buffer", e))?;
+    let buffer = writer.DetachBuffer().map_err(|e| fail("buffer", e))?;
     let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, width as i32, height as i32,
         BitmapAlphaMode::Premultiplied)
-        .map_err(|e| fail("изображение", e))?;
+        .map_err(|e| fail("image", e))?;
     let first = read_best(&engines, &bitmap)?;
     if first.iter().any(|l| !l.trim().is_empty()) {
         return Ok(join_paragraphs(&first));

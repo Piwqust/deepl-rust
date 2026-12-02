@@ -61,14 +61,15 @@ pub fn read_translation(value: &Value) -> Result<Translation, String> {
         }
     }
     if let Some(failure) = value["failures"].as_array().and_then(|f| f.first()) {
-        let error = failure["error"].as_str().unwrap_or("язык не поддерживается");
-        return Err(format!("DeepL не перевёл: {error}"));
+        let fallback = crate::i18n::tr("err.unsupported_lang");
+        let error = failure["error"].as_str().unwrap_or(&fallback);
+        return Err(crate::i18n::fmt1("err.deepl_translate_err", error));
     }
     let mut texts = Vec::new();
     let mut detected = None;
     collect(value, &mut texts, &mut detected);
     if texts.is_empty() {
-        return Err(format!("непонятный ответ DeepL, форма: {}", crate::net::mcp::shape(value)));
+        return Err(crate::i18n::fmt1("err.deepl_bad_shape", &crate::net::mcp::shape(value)));
     }
     Ok(Translation { text: texts.join("\n"), detected, ignored })
 }
@@ -215,15 +216,16 @@ pub fn upload_args(file_name: &str, target: &str, formality: Option<&str>) -> Va
 pub fn read_upload(value: &Value) -> Result<UploadStart, String> {
     if let Some(failure) = value["failures"].as_array().and_then(|f| f.first()) {
         if value["sessionId"].is_null() {
-            return Err(format!("DeepL не принял файл: {}", failure["error"].as_str().unwrap_or("ошибка")));
+            let fallback = crate::i18n::tr("err.unknown");
+            return Err(crate::i18n::fmt1("err.upload_refused_msg", failure["error"].as_str().unwrap_or(&fallback)));
         }
     }
     match (value["sessionId"].as_str(), value["uploadUrl"].as_str()) {
         (Some(session), Some(url)) if url.starts_with("https://") => {
             Ok(UploadStart { session: session.to_string(), upload_url: url.to_string() })
         }
-        (Some(_), Some(_)) => Err("DeepL дал небезопасный адрес загрузки".into()),
-        _ => Err(format!("непонятный ответ DeepL на загрузку, форма: {}", crate::net::mcp::shape(value))),
+        (Some(_), Some(_)) => Err(crate::i18n::tr("err.upload_unsafe")),
+        _ => Err(crate::i18n::fmt1("err.upload_bad_shape", &crate::net::mcp::shape(value))),
     }
 }
 
@@ -238,16 +240,20 @@ pub fn read_status(value: &Value) -> DocumentStatus {
     let status = value["status"].as_str().unwrap_or("");
     match status {
         "done" => DocumentStatus::Done { billed: value["billedCharacters"].as_u64() },
-        "error" => DocumentStatus::Failed(value["errorMessage"].as_str().unwrap_or("DeepL не перевёл файл").to_string()),
+        "error" => DocumentStatus::Failed(
+            value["errorMessage"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| crate::i18n::tr("err.doc_failed")),
+        ),
         other => DocumentStatus::Working {
             seconds_left: value["secondsRemaining"].as_u64(),
-            label: match other {
-                "awaiting_upload" => "Жду загрузку",
-                "queued" => "В очереди",
-                "translating" => "Перевожу",
-                _ => "Обрабатываю",
-            }
-            .to_string(),
+            label: crate::i18n::tr(match other {
+                "awaiting_upload" => "status.awaiting_upload",
+                "queued" => "status.queued",
+                "translating" => "status.translating",
+                _ => "status.processing",
+            }),
         },
     }
 }

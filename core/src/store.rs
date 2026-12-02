@@ -73,7 +73,7 @@ impl Store {
     }
 
     pub fn write_secret(&self, name: &str, data: &[u8]) -> Result<(), String> {
-        let sealed = dpapi(data, true).ok_or_else(|| "Windows не смогла зашифровать данные".to_string())?;
+        let sealed = dpapi(data, true).ok_or_else(|| crate::i18n::tr("err.dpapi"))?;
         self.write(name, &sealed)
     }
 
@@ -93,7 +93,7 @@ impl Store {
             fs::write(&temporary, data)?;
             fs::rename(&temporary, self.path(name))
         };
-        attempt().map_err(|e| format!("не удалось сохранить файл {name}: {e}"))
+        attempt().map_err(|e| crate::i18n::fmt2("err.save_file", name, &e.to_string()))
     }
 
     pub fn log(&self, line: &str) {

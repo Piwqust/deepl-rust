@@ -1,49 +1,49 @@
-//! DeepL's languages with Russian names, and the "Auto" rule that picks the target language.
+//! DeepL's languages with localized names, and the "Auto" rule that picks the target language.
 //!
 //! Auto works like DeepL's own app, for any pair: text written in your main language goes into
 //! your second language, everything else goes into your main language. The first guess comes from
 //! the script of the text; if DeepL then reports that the text already was in the target
 //! language, the worker translates it once more into the other language of the pair.
 
-/// (code for DeepL, Russian name). Target codes; the source code is the part before the dash.
+/// (code for DeepL, English fallback name). Target codes; the source code is the part before the dash.
 pub const LANGUAGES: &[(&str, &str)] = &[
-    ("RU", "Русский"),
-    ("EN-US", "Английский (США)"),
-    ("EN-GB", "Английский (Британия)"),
-    ("DE", "Немецкий"),
-    ("FR", "Французский"),
-    ("ES", "Испанский"),
-    ("ES-419", "Испанский (Лат. Америка)"),
-    ("IT", "Итальянский"),
-    ("PT-BR", "Португальский (Бразилия)"),
-    ("PT-PT", "Португальский (Португалия)"),
-    ("UK", "Украинский"),
-    ("PL", "Польский"),
-    ("CS", "Чешский"),
-    ("SK", "Словацкий"),
-    ("BG", "Болгарский"),
-    ("NL", "Нидерландский"),
-    ("SV", "Шведский"),
-    ("DA", "Датский"),
-    ("NB", "Норвежский"),
-    ("FI", "Финский"),
-    ("ET", "Эстонский"),
-    ("LV", "Латышский"),
-    ("LT", "Литовский"),
-    ("SL", "Словенский"),
-    ("HU", "Венгерский"),
-    ("RO", "Румынский"),
-    ("EL", "Греческий"),
-    ("TR", "Турецкий"),
-    ("AR", "Арабский"),
-    ("HE", "Иврит"),
-    ("ID", "Индонезийский"),
-    ("VI", "Вьетнамский"),
-    ("TH", "Тайский"),
-    ("ZH-HANS", "Китайский (упрощённый)"),
-    ("ZH-HANT", "Китайский (традиционный)"),
-    ("JA", "Японский"),
-    ("KO", "Корейский"),
+    ("EN-US", "English (American)"),
+    ("EN-GB", "English (British)"),
+    ("DE", "German"),
+    ("FR", "French"),
+    ("ES", "Spanish"),
+    ("ES-419", "Spanish (Latin American)"),
+    ("IT", "Italian"),
+    ("PT-BR", "Portuguese (Brazilian)"),
+    ("PT-PT", "Portuguese (European)"),
+    ("RU", "Russian"),
+    ("UK", "Ukrainian"),
+    ("PL", "Polish"),
+    ("CS", "Czech"),
+    ("SK", "Slovak"),
+    ("BG", "Bulgarian"),
+    ("NL", "Dutch"),
+    ("SV", "Swedish"),
+    ("DA", "Danish"),
+    ("NB", "Norwegian"),
+    ("FI", "Finnish"),
+    ("ET", "Estonian"),
+    ("LV", "Latvian"),
+    ("LT", "Lithuanian"),
+    ("SL", "Slovenian"),
+    ("HU", "Hungarian"),
+    ("RO", "Romanian"),
+    ("EL", "Greek"),
+    ("TR", "Turkish"),
+    ("AR", "Arabic"),
+    ("HE", "Hebrew"),
+    ("ID", "Indonesian"),
+    ("VI", "Vietnamese"),
+    ("TH", "Thai"),
+    ("ZH-HANS", "Chinese (Simplified)"),
+    ("ZH-HANT", "Chinese (Traditional)"),
+    ("JA", "Japanese"),
+    ("KO", "Korean"),
 ];
 
 /// Languages DeepL Write can improve and correct.
@@ -53,11 +53,18 @@ pub const STYLE_LANGUAGES: &[&str] = &["DE", "EN-GB", "EN-US", "ES", "FR", "IT",
 
 pub fn name(code: &str) -> String {
     let upper = code.to_ascii_uppercase();
+    if let Some(localized) = crate::i18n::tr_opt(&format!("lang.{upper}")) {
+        return localized;
+    }
+    let base = upper.split('-').next().unwrap_or(&upper);
+    if base != upper {
+        if let Some(localized) = crate::i18n::tr_opt(&format!("lang.{base}")) {
+            return localized;
+        }
+    }
     if let Some((_, name)) = LANGUAGES.iter().find(|(c, _)| *c == upper) {
         return name.to_string();
     }
-    // A source code like "EN" or "PT": the name without the variant.
-    let base = upper.split('-').next().unwrap_or(&upper);
     LANGUAGES
         .iter()
         .find(|(c, _)| c.split('-').next() == Some(base))
@@ -215,13 +222,13 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(name("ru"), "Русский");
-        assert_eq!(name("EN"), "Английский");
+        assert_eq!(name("ru"), "Russian");
+        assert_eq!(name("EN"), "English");
         assert_eq!(name("XX"), "XX");
-        // Beyond the table Windows names the language; on a Russian Windows this is "Хинди".
+        // Beyond the table Windows names the language (e.g. Hindi in Windows' locale).
         assert_ne!(name("HI"), "HI");
         let sources = sources();
-        assert!(sources.iter().any(|(c, n)| c == "PT" && n == "Португальский"));
+        assert!(sources.iter().any(|(c, n)| c == "PT" && n == "Portuguese"));
         assert_eq!(sources.iter().filter(|(c, _)| c == "EN").count(), 1);
     }
 }

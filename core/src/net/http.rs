@@ -43,15 +43,15 @@ impl Url {
         } else if let Some(rest) = url.strip_prefix("http://") {
             (false, rest)
         } else {
-            return Err("адрес без http/https".into());
+            return Err(crate::i18n::tr("err.no_http"));
         };
         let split = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, tail) = rest.split_at(split);
         if authority.is_empty() || authority.contains(['@', '\\', ' ']) {
-            return Err("некорректный адрес".into());
+            return Err(crate::i18n::tr("err.bad_url"));
         }
         let (host, port) = match authority.rsplit_once(':') {
-            Some((host, port)) => (host, port.parse().map_err(|_| "некорректный порт".to_string())?),
+            Some((host, port)) => (host, port.parse().map_err(|_| crate::i18n::tr("err.bad_port"))?),
             None => (authority, if secure { 443 } else { 80 }),
         };
         let tail = tail.split('#').next().unwrap_or("");
@@ -131,15 +131,15 @@ fn open_session(access: u32) -> Result<Handle, String> {
 
 fn describe_error() -> String {
     let code = unsafe { GetLastError() };
-    let what = match code {
-        12002 => "сервер не ответил вовремя",
-        12007 => "не найден адрес сервера, проверьте интернет",
-        12029 | 12030 => "соединение не установлено или оборвалось",
-        12017 => "запрос отменён",
-        12175 | 12045 | 12038 | 12037 => "ошибка защищённого соединения",
-        _ => "ошибка сети",
+    let key = match code {
+        12002 => "err.net_timeout",
+        12007 => "err.net_dns",
+        12029 | 12030 => "err.net_conn",
+        12017 => "err.net_cancel",
+        12175 | 12045 | 12038 | 12037 => "err.net_tls",
+        _ => "err.net_other",
     };
-    format!("{what} (код {code})")
+    crate::i18n::fmt2("err.http_detail", &crate::i18n::tr(key), &code.to_string())
 }
 
 impl Http {
@@ -162,17 +162,17 @@ impl Http {
         let url = Url::parse(url)?;
         // Plain HTTP exists only for the local test server.
         if !url.secure && !url.is_loopback() {
-            return Err("незащищённый адрес отклонён".into());
+            return Err(crate::i18n::tr("err.insecure_url"));
         }
         if follow && headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("Authorization")) {
-            return Err("переадресация запроса со входом запрещена".into());
+            return Err(crate::i18n::tr("err.auth_redirect"));
         }
         let session = if url.is_loopback() { &self.direct } else { &self.system };
 
         let mut header_text = String::new();
         for (name, value) in headers {
             if value.contains(['\r', '\n']) || name.contains(['\r', '\n', ':']) {
-                return Err("недопустимый заголовок".into());
+                return Err(crate::i18n::tr("err.invalid_header"));
             }
             header_text.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -234,7 +234,7 @@ impl Http {
 
     /// One file in a multipart form, as the document upload of DeepL expects it.
     pub fn put_file(&self, url: &str, field: &str, path: &Path) -> Result<Response, String> {
-        let data = std::fs::read(path).map_err(|e| format!("файл не прочитан: {e}"))?;
+        let data = std::fs::read(path).map_err(|e| crate::i18n::fmt1("err.file_read", &e.to_string()))?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").replace(['"', '\r', '\n'], "_");
         let boundary = format!("----deeplrust{}", crate::util::random_hex(16));
         let mut body = Vec::with_capacity(data.len() + 512);
@@ -250,12 +250,12 @@ impl Http {
     pub fn download(&self, url: &str, target: &Path) -> Result<u64, String> {
         let mut response = self.send_with("GET", url, &[], Body::Empty, true)?;
         if response.status != 200 {
-            return Err(format!("сервер отдал файл с кодом {}", response.status));
+            return Err(crate::i18n::fmt1("err.download_code", &response.status.to_string()));
         }
         let mut tmp = target.as_os_str().to_os_string();
         tmp.push(".part");
         let temporary = std::path::PathBuf::from(tmp);
-        let mut file = std::fs::File::create(&temporary).map_err(|e| format!("файл не создан: {e}"))?;
+        let mut file = std::fs::File::create(&temporary).map_err(|e| crate::i18n::fmt1("err.file_create", &e.to_string()))?;
         let mut total = 0u64;
         let mut chunk = vec![0u8; 64 * 1024];
         loop {
@@ -266,12 +266,12 @@ impl Http {
             total += n as u64;
             if total > MAX_DOWNLOAD {
                 let _ = std::fs::remove_file(&temporary);
-                return Err("файл слишком большой".into());
+                return Err(crate::i18n::tr("err.download_too_large"));
             }
-            file.write_all(&chunk[..n]).map_err(|e| format!("файл не записан: {e}"))?;
+            file.write_all(&chunk[..n]).map_err(|e| crate::i18n::fmt1("toast.file_write_err", &e.to_string()))?;
         }
         drop(file);
-        std::fs::rename(&temporary, target).map_err(|e| format!("файл не сохранён: {e}"))?;
+        std::fs::rename(&temporary, target).map_err(|e| crate::i18n::fmt1("err.file_save", &e.to_string()))?;
         Ok(total)
     }
 }
@@ -320,7 +320,7 @@ impl Response {
             }
             body.extend_from_slice(&chunk[..n]);
             if body.len() > MAX_BODY {
-                return Err("слишком большой ответ сервера".into());
+                return Err(crate::i18n::tr("err.resp_too_large"));
             }
         }
         Ok(String::from_utf8_lossy(&body).into_owned())

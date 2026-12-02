@@ -1,4 +1,4 @@
-//! «Проверить наличие обновлений»: the latest release of the project on GitHub.
+//! "Check for updates": the latest release of the project on GitHub.
 
 use crate::net::http::Http;
 
@@ -19,7 +19,7 @@ pub fn newer_release() -> Result<Option<String>, String> {
     match response.status {
         200 => {}
         404 => return Ok(None),
-        code => return Err(format!("GitHub ответил кодом {code}")),
+        code => return Err(crate::i18n::fmt1("err.github_code", &code.to_string())),
     }
     let body: serde_json::Value = serde_json::from_str(&response.text()?).map_err(|e| e.to_string())?;
     let tag = body["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string();

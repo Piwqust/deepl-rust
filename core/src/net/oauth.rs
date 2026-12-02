@@ -92,7 +92,7 @@ pub enum Failure {
 impl Failure {
     pub fn message(&self) -> String {
         match self {
-            Failure::Rejected { code, message } => format!("DeepL отклонил запрос: {code} {message}").trim().to_string(),
+            Failure::Rejected { code, message } => crate::i18n::fmt2("err.oauth_rejected", code, message).trim().to_string(),
             Failure::Other(message) => message.clone(),
         }
     }
@@ -155,7 +155,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
 
 pub fn random_token() -> Result<String, String> {
     let mut bytes = [0u8; 48];
-    getrandom::fill(&mut bytes).map_err(|e| format!("нет случайных чисел: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(|e| crate::i18n::fmt1("err.rand", &e.to_string()))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
@@ -169,9 +169,9 @@ fn get_json(http: &Http, address: &str) -> Result<Value, Failure> {
         .map_err(Failure::Other)?;
     let body = response.text().map_err(Failure::Other)?;
     if response.status != 200 {
-        return Err(Failure::Other(format!("DeepL ответил кодом {} на запрос настроек", response.status)));
+        return Err(Failure::Other(crate::i18n::fmt1("err.oauth_cfg_code", &response.status.to_string())));
     }
-    serde_json::from_str(&body).map_err(|_| Failure::Other("настройки DeepL не в формате JSON".into()))
+    serde_json::from_str(&body).map_err(|_| Failure::Other(crate::i18n::tr("err.oauth_cfg_json")))
 }
 
 pub fn discover(http: &Http, mcp_url: &str) -> Result<Server, Failure> {
@@ -181,18 +181,18 @@ pub fn discover(http: &Http, mcp_url: &str) -> Result<Server, Failure> {
     let resource = get_json(http, &format!("{origin}/.well-known/oauth-protected-resource"))?;
     let issuer = resource["authorization_servers"][0]
         .as_str()
-        .ok_or_else(|| Failure::Other("сервер не назвал, где входить".into()))?
+        .ok_or_else(|| Failure::Other(crate::i18n::tr("err.oauth_no_endpoints")))?
         .trim_end_matches('/');
     let metadata = get_json(http, &format!("{issuer}/.well-known/oauth-authorization-server"))?;
 
     // A real server must keep every step on HTTPS; only the local test server may use HTTP.
     let endpoint = |key: &str, required: bool| -> Result<String, Failure> {
         let Some(address) = metadata[key].as_str() else {
-            return if required { Err(Failure::Other(format!("в настройках входа нет {key}"))) } else { Ok(String::new()) };
+            return if required { Err(Failure::Other(crate::i18n::fmt1("err.oauth_missing_key", key))) } else { Ok(String::new()) };
         };
         let parsed = Url::parse(address).map_err(Failure::Other)?;
         if !parsed.secure && !(base.is_loopback() && parsed.is_loopback()) {
-            return Err(Failure::Other(format!("{key} без HTTPS")));
+            return Err(Failure::Other(crate::i18n::fmt1("err.oauth_no_https", key)));
         }
         Ok(address.to_string())
     };
@@ -281,7 +281,7 @@ fn token_request(http: &Http, client: &Client, pairs: &[(&str, &str)]) -> Result
             message: value["error_description"].as_str().unwrap_or("").to_string(),
         });
     }
-    Err(Failure::Other(format!("сервер входа ответил кодом {}", response.status)))
+    Err(Failure::Other(crate::i18n::fmt1("err.oauth_srv_code", &response.status.to_string())))
 }
 
 pub fn exchange_code(http: &Http, client: &Client, code: &str, redirect: &str, verifier: &str)
@@ -325,7 +325,7 @@ pub fn listen() -> Result<(TcpListener, u16), String> {
             return Ok((listener, port));
         }
     }
-    Err("порты 47629–47631 заняты: закройте другую копию DeepL Rust, если она ждёт входа, и повторите".into())
+    Err(crate::i18n::tr("oauth.ports_busy"))
 }
 
 pub enum Wait {
@@ -345,7 +345,7 @@ pub fn wait_for_code(listener: TcpListener, state: &str, cancelled: &dyn Fn() ->
             return Wait::Cancelled;
         }
         if started.elapsed() > limit {
-            return Wait::Failed("вход не завершён за отведённое время".into());
+            return Wait::Failed(crate::i18n::tr("oauth.timeout"));
         }
         match listener.accept() {
             Ok((stream, _)) => {
@@ -374,22 +374,22 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Wait> {
     let text = String::from_utf8_lossy(&request);
     let target = text.lines().next()?.split_whitespace().nth(1)?;
     if !target.starts_with("/callback?") {
-        page(&mut stream, "404 Not Found", "Здесь ничего нет.", false);
+        page(&mut stream, "404 Not Found", &crate::i18n::tr("oauth.not_found"), false);
         return None;
     }
     let parameters = query(target);
     let value = |key: &str| parameters.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
     if value("state").as_deref() != Some(state) {
-        page(&mut stream, "400 Bad Request", "Это не тот запрос на вход.", false);
+        page(&mut stream, "400 Bad Request", &crate::i18n::tr("oauth.bad_state"), false);
         return None;
     }
     if let Some(code) = value("code") {
-        page(&mut stream, "200 OK", "Вход выполнен. Вкладку можно закрыть: DeepL Rust готов к Ctrl+C+C.", true);
+        page(&mut stream, "200 OK", &crate::i18n::tr("oauth.ok"), true);
         return Some(Wait::Code(code));
     }
-    page(&mut stream, "200 OK", "Вход не выполнен. Вернитесь в DeepL Rust и попробуйте ещё раз.", false);
+    page(&mut stream, "200 OK", &crate::i18n::tr("oauth.fail"), false);
     let reason = value("error_description").or_else(|| value("error")).unwrap_or_default();
-    Some(Wait::Failed(format!("DeepL не подтвердил вход: {reason}")))
+    Some(Wait::Failed(crate::i18n::fmt1("err.oauth_unconfirmed", &reason)))
 }
 
 fn page(stream: &mut TcpStream, status: &str, message: &str, ok: bool) {

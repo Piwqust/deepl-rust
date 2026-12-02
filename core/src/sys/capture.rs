@@ -92,7 +92,7 @@ pub fn pick_area() -> Option<Shot> {
                 current: POINT { x: 0, y: 0 },
                 done: false,
                 chosen: None,
-                hint: wide("Выберите область для снимка экрана. Нажмите Escape для отмены."),
+                hint: wide(&crate::i18n::tr("capture.hint")),
             })
         });
 
