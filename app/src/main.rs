@@ -63,6 +63,14 @@ fn main() {
         run(Store::new(data), Mode::Bench(dir));
         return;
     }
+    if args.iter().any(|a| a == "--quit") {
+        hook::signal_quit();
+        return;
+    }
+    // Started by an update: the copy it replaces is still quitting and holds the single-instance lock.
+    if let Some(pid) = args.iter().position(|a| a == "--wait-pid").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
+        shell::wait_for_exit(pid, 15_000);
+    }
     let background = args.iter().any(|a| a == "--background");
     choose_renderer(&Settings::load(&Store::new(Store::default_dir())));
     if !shell::single_instance() {
@@ -74,6 +82,9 @@ fn main() {
     Store::adopt_old_files(&dir);
     shell::adopt_old_autostart();
     let store = Store::new(dir);
+    if let Ok(exe) = std::env::current_exe() {
+        deepl_rust_core::update::clean_up(&exe, &hub::update_folder(&store));
+    }
     if store.import_copycopy() {
         store.log("using the sign-in of CopyCopy");
     }
@@ -216,7 +227,8 @@ fn run(store: Store, mode: Mode) {
                     hub_mut(cx).settings.welcomed = true;
                     hub(cx).save_settings();
                 }
-                store.log(&format!("started in {} ms (GPUI); signed in: {signed_in}; background: {background}", windows_ms as u64));
+                store.log(&format!("started in {} ms (GPUI); version {}; signed in: {signed_in}; background: {background}", windows_ms as u64, deepl_rust_core::update::current_version()));
+                hub::start_auto_update(cx);
                 if hub(cx).main.is_none() {
                     // Started into the tray: once start-up settles, hand back what it touched.
                     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -242,7 +254,7 @@ fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
         titlebar: None,
         is_resizable: true,
         is_minimizable: false,
-        window_min_size: Some(size(px(520.), px(320.))),
+        window_min_size: Some(size(px(520.), px(240.))),
         app_id: Some("DeepLRust".into()),
         ..Default::default()
     };

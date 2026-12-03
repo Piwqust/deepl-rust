@@ -15,7 +15,7 @@ use gpui_kit::*;
 use deepl_rust_core::account::Info;
 use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::history::{Entry, History};
-use deepl_rust_core::{i18n, lang};
+use deepl_rust_core::{i18n, lang, update};
 use deepl_rust_core::settings::Settings;
 use deepl_rust_core::store::Store;
 use deepl_rust_core::sys::hook::{self, Gesture, SysEvent, TrayCommand, Trigger};
@@ -119,6 +119,20 @@ pub struct Hub {
     pub offscreen: bool,
     pub dark: bool,
     save_history: Option<Task<()>>,
+    pub update: UpdateState,
+    update_task: Option<Task<()>>,
+}
+
+/// Where an update stands, for the About page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    Downloading(String),
+    /// Installed on disk; runs after the restart.
+    Ready(String),
+    Current,
+    Failed(String),
 }
 
 impl Global for Hub {}
@@ -145,6 +159,8 @@ impl Hub {
             offscreen,
             dark: false,
             save_history: None,
+            update: UpdateState::Idle,
+            update_task: None,
         }
     }
 
@@ -539,6 +555,122 @@ pub fn screen_capture(cx: &mut App) {
     .detach();
 }
 
+// ------------------------------------------------------------ updates
+
+/// Where a downloaded release waits until it is put in place.
+pub fn update_folder(store: &Store) -> PathBuf {
+    store.dir().join("update")
+}
+
+/// The first look a minute after start, then every six hours while auto-update is on.
+pub fn start_auto_update(cx: &mut App) {
+    if hub(cx).offscreen {
+        return;
+    }
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(Duration::from_secs(60)).await;
+        loop {
+            cx.update(|cx| {
+                if hub(cx).settings.auto_update {
+                    check_for_update(cx);
+                }
+            });
+            cx.background_executor().timer(Duration::from_secs(6 * 60 * 60)).await;
+        }
+    })
+    .detach();
+}
+
+/// Looks for a newer release; if there is one, downloads it, checks it and puts it in place of
+/// the running file. The restart follows once no window is open (or at once from the About page).
+pub fn check_for_update(cx: &mut App) {
+    if matches!(hub(cx).update, UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Ready(_)) {
+        return;
+    }
+    set_update(UpdateState::Checking, cx);
+    let folder = update_folder(&hub(cx).store);
+    let task = cx.spawn(async move |cx: &mut AsyncApp| {
+        let found = cx.background_executor().spawn(async { update::newer_release() }).await;
+        let release = match found {
+            Ok(Some(release)) => release,
+            Ok(None) => {
+                cx.update(|cx| set_update(UpdateState::Current, cx));
+                return;
+            }
+            Err(e) => {
+                cx.update(|cx| set_update(UpdateState::Failed(e), cx));
+                return;
+            }
+        };
+        let version = release.version.clone();
+        cx.update(|cx| {
+            hub(cx).store.log(&format!("update {version}: downloading"));
+            set_update(UpdateState::Downloading(version.clone()), cx);
+        });
+        let installed = cx
+            .background_executor()
+            .spawn(async move {
+                let file = update::download(&release, &folder)?;
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                update::install(&file, &exe)
+            })
+            .await;
+        match installed {
+            Ok(()) => {
+                cx.update(|cx| {
+                    hub(cx).store.log(&format!("update {version}: installed, restart pending"));
+                    set_update(UpdateState::Ready(version.clone()), cx);
+                });
+                restart_when_idle(cx).await;
+            }
+            Err(e) => cx.update(|cx| {
+                hub(cx).store.log(&format!("update {version} failed: {e}"));
+                set_update(UpdateState::Failed(e), cx);
+            }),
+        }
+    });
+    hub_mut(cx).update_task = Some(task);
+}
+
+fn set_update(state: UpdateState, cx: &mut App) {
+    hub_mut(cx).update = state;
+    cx.refresh_windows();
+}
+
+/// Restarts into the new version as soon as the owner is not using DeepL Rust: no window shown
+/// and no request on its way.
+async fn restart_when_idle(cx: &mut AsyncApp) {
+    loop {
+        cx.background_executor().timer(Duration::from_secs(20)).await;
+        let idle = cx.update(|cx| {
+            let h = hub(cx);
+            let quick_shown = h.quick.as_ref().map(|(_, q)| q.read(cx).is_shown()).unwrap_or(false);
+            let main_shown = h.main.as_ref().map(|(_, m)| m.read(cx).is_shown()).unwrap_or(false);
+            !quick_shown && !main_shown && h.requests.is_empty()
+        });
+        if idle {
+            cx.update(restart_for_update);
+            return;
+        }
+    }
+}
+
+/// Starts the installed new file and quits; the new copy waits for this one to end.
+pub fn restart_for_update(cx: &mut App) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let pid = std::process::id().to_string();
+    match std::process::Command::new(&exe).args(["--background", "--wait-pid", &pid]).spawn() {
+        Ok(_) => {
+            hub(cx).store.log("restarting into the update");
+            quit(cx);
+        }
+        Err(e) => {
+            hub(cx).store.log(&format!("restart failed: {e}"));
+            set_update(UpdateState::Failed(e.to_string()), cx);
+        }
+    }
+}
+
 pub fn quit(cx: &mut App) {
     flush_history(cx);
     with_main(cx, |v, _, cx| v.remember_size(cx));
@@ -577,6 +709,7 @@ fn on_sys(event: SysEvent, cx: &mut App) {
         }
         SysEvent::Gesture(gesture) => with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx)),
         SysEvent::ScreenShortcut => screen_capture(cx),
+        SysEvent::ClickOutside => with_quick(cx, |v, _, cx| v.clicked_outside(cx)),
         SysEvent::HotkeyTaken(label) => {
             hub(cx).store.log(&format!("shortcut {label} is taken by another program"));
             toast(&i18n::fmt1("toast.hotkey_taken", &label), cx);

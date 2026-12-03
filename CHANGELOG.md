@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 (2026-12-03)
+
+- **Mini window fits its text:** after `Ctrl+C+C` the window takes the size of the text: a word or
+  two gets a compact window, a page of text a tall one (up to 85 % of the screen) that scrolls.
+  It grows again when the answer arrives, keeps its top edge (or its bottom edge when it opened
+  above the selection), and leaves a size the owner set by hand alone until it next opens.
+  Settings → General → *Fit the mini window to the text* turns it off.
+- **Click outside closes the mini window:** a mouse button pressed anywhere outside it hides it,
+  even when Windows did not hand it the focus. The mouse is read through Raw Input only while the
+  window is open.
+- **Automatic updates from GitHub:** a minute after start and every six hours DeepL Rust looks at the
+  latest release, downloads `deepl-rust.exe`, checks it against the published SHA-256, puts it in
+  place of the running file and restarts into it once no window is open. About shows the state and
+  a *Restart now* button; Settings → About → *Update automatically* turns it off.
+- `deepl-rust.exe --quit` closes a running copy; `tools/deploy.ps1` builds, installs into
+  `%LOCALAPPDATA%\Programs\DeepL Rust` and restarts it.
+
 ## 0.6.0 (2026-12-02)
 
 - **100% English default & 16 official DeepL UI languages:**

@@ -17,7 +17,7 @@ use gpui_kit::*;
 
 use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::{diff, i18n, lang};
-use deepl_rust_core::sys::hook::{Gesture, Trigger};
+use deepl_rust_core::sys::hook::{self, Gesture, Trigger};
 use deepl_rust_core::sys::window as win;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -73,6 +73,11 @@ pub struct QuickView {
     blur_task: Option<Task<()>>,
     /// «Перевод при письме» is waiting: the translation goes straight into the source window.
     replace_only: bool,
+    /// The size (physical pixels) the window was last fitted to; a different size means the owner
+    /// resized it, and it is left alone until it next opens.
+    fitted: Option<(i32, i32)>,
+    /// The window opened above its anchor: it grows upwards, keeping its bottom edge.
+    above: bool,
     pub hwnd: isize,
     _subscriptions: Vec<Subscription>,
 }
@@ -135,6 +140,8 @@ impl QuickView {
             toast_task: None,
             blur_task: None,
             replace_only: false,
+            fitted: None,
+            above: false,
             hwnd: win::hwnd_of(window).map(|h| h as isize).unwrap_or(0),
             _subscriptions: subscriptions,
         }
@@ -245,13 +252,19 @@ impl QuickView {
             return;
         }
         let scale = win::dpi_at(self.anchor) as f32 / 96.0;
-        let (width, height) = {
+        let area = win::work_area(self.anchor);
+        let (width, height) = if hub(cx).settings.popup_fit {
+            let (w, h) = self.fit_size(area, scale, window);
+            ((w * scale) as i32, (h * scale) as i32)
+        } else {
             let s = &hub(cx).settings;
             ((s.popup_width as f32 * scale) as i32, (s.popup_height as f32 * scale) as i32)
         };
-        let area = win::work_area(self.anchor);
         let (x, y) = win::place_near(self.anchor, (width, height), area, (8.0 * scale) as i32);
+        self.above = y < self.anchor.1;
+        self.fitted = Some((width, height));
         let hwnd = self.hwnd;
+        hook::watch_clicks(hwnd);
         hub::later(cx, move || {
             win::set_bounds(hwnd as HWND, x, y, width, height);
             // Moving to another monitor may change the scale; set the bounds once more after it.
@@ -271,20 +284,94 @@ impl QuickView {
 
     pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.style_open = false;
+        hook::watch_clicks(0);
         if hub(cx).offscreen || !self.is_shown() {
             return;
         }
-        // DeepL keeps the size the owner gave the window.
-        let rect = win::bounds(self.hwnd());
-        let scale = win::dpi(self.hwnd()) as f32 / 96.0;
-        {
-            let s = &mut hub_mut(cx).settings;
-            s.popup_width = ((rect.right - rect.left) as f32 / scale).round().max(520.0) as u32;
-            s.popup_height = ((rect.bottom - rect.top) as f32 / scale).round().max(320.0) as u32;
+        if !hub(cx).settings.popup_fit {
+            // DeepL keeps the size the owner gave the window.
+            let rect = win::bounds(self.hwnd());
+            let scale = win::dpi(self.hwnd()) as f32 / 96.0;
+            {
+                let s = &mut hub_mut(cx).settings;
+                s.popup_width = ((rect.right - rect.left) as f32 / scale).round().max(MIN_W) as u32;
+                s.popup_height = ((rect.bottom - rect.top) as f32 / scale).round().max(320.0) as u32;
+            }
+            hub(cx).save_settings();
         }
-        hub(cx).save_settings();
         let hwnd = self.hwnd;
         hub::later(cx, move || win::hide(hwnd as HWND));
+    }
+
+    /// The system thread saw a mouse button go down outside the window.
+    pub fn clicked_outside(&mut self, cx: &mut Context<Self>) {
+        if !hub(cx).settings.popup_hides_on_blur || hub(cx).signing_in || hub(cx).offscreen {
+            return;
+        }
+        if self.is_shown() {
+            self.hide(cx);
+        }
+    }
+
+    // ------------------------------------------------------------ size
+
+    /// The size (logical pixels) that shows the current text whole, as far as the screen allows:
+    /// a word or two gets a small window, a page of text a large one that scrolls.
+    fn fit_size(&self, area: windows_sys::Win32::Foundation::RECT, scale: f32, window: &mut Window) -> (f32, f32) {
+        let area_w = (area.right - area.left) as f32 / scale;
+        let area_h = (area.bottom - area.top) as f32 / scale;
+        let max_w = (area_w * 0.6).clamp(MIN_W, MAX_W);
+        let (chrome_w, chrome_h, min_h) = if self.page == 1 { WRITE_CHROME } else { TRANSLATE_CHROME };
+        let max_h = (area_h * 0.85).max(min_h);
+        let text = if self.status == Status::Done && !self.result.is_empty() { &self.result } else { &self.source };
+        let problem = matches!(self.status, Status::Problem { .. });
+        let text = text.trim_end();
+        if problem || text.is_empty() {
+            let h = if problem { chrome_h + PROBLEM_H } else { min_h };
+            return (MIN_W, h.max(min_h).min(max_h));
+        }
+        let text: SharedString = text.replace("\r\n", "\n").replace('\r', "\n").into();
+        let (longest, total, _) = measure(&text, None, window);
+        // A wide, low block reads best: about three times as wide as high, never wider than the
+        // longest line or the screen allows.
+        let ideal = (total * LINE * 3.0).sqrt();
+        let content_w = ideal.min(longest + 4.0).max(MIN_W - chrome_w).min(max_w - chrome_w);
+        // A little narrower than the real box, so that a rounding difference adds a line of
+        // space rather than a scroll bar.
+        let (_, _, lines) = measure(&text, Some(content_w - 6.0), window);
+        let mut h = chrome_h + (lines.max(1) as f32 * LINE).max(LINE * 2.0);
+        if self.page == 1 && self.style_open {
+            h = h.max(STYLE_PANEL_H);
+        }
+        (content_w + chrome_w, h.max(min_h).min(max_h))
+    }
+
+    /// Fits a shown window to its text again, after the answer arrived or the page changed.
+    fn refit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !hub(cx).settings.popup_fit || hub(cx).offscreen || !self.is_shown() {
+            return;
+        }
+        let rect = win::bounds(self.hwnd());
+        let (cur_w, cur_h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if let Some((w, h)) = self.fitted {
+            if (cur_w - w).abs() > 2 || (cur_h - h).abs() > 2 {
+                return;
+            }
+        }
+        let scale = win::dpi(self.hwnd()) as f32 / 96.0;
+        let area = win::work_area((rect.left + cur_w / 2, rect.top + cur_h / 2));
+        let (w, h) = self.fit_size(area, scale, window);
+        let (w, h) = ((w * scale) as i32, (h * scale) as i32);
+        if (w, h) == (cur_w, cur_h) {
+            return;
+        }
+        let gap = (8.0 * scale) as i32;
+        let x = rect.left.min(area.right - w - gap).max(area.left + gap);
+        let y = if self.above { rect.bottom - h } else { rect.top };
+        let y = y.min(area.bottom - h - gap).max(area.top + gap);
+        self.fitted = Some((w, h));
+        let hwnd = self.hwnd;
+        hub::later(cx, move || win::set_bounds(hwnd as HWND, x, y, w, h));
     }
 
     fn lost_focus(&mut self, cx: &mut Context<Self>) {
@@ -313,6 +400,7 @@ impl QuickView {
         let from = detected.unwrap_or_default();
         hub::remember("translate", &self.source.clone(), &text, &from, &target, cx);
         cx.notify();
+        self.refit(window, cx);
         if std::mem::take(&mut self.replace_only) {
             if hub(cx).copy(&text) {
                 let target = self.source_window;
@@ -325,7 +413,7 @@ impl QuickView {
         }
     }
 
-    pub fn written(&mut self, text: String, detected: Option<String>, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn written(&mut self, text: String, detected: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.write_highlights = diff::changed_ranges(&self.source, &text);
         self.result = text.clone();
         self.status = Status::Done;
@@ -333,6 +421,7 @@ impl QuickView {
         let code = detected.unwrap_or_default();
         hub::remember("rephrase", &self.source.clone(), &text, &code, &code, cx);
         cx.notify();
+        self.refit(window, cx);
     }
 
     pub fn failed(&mut self, message: &str, need_sign_in: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -347,6 +436,8 @@ impl QuickView {
         cx.notify();
         if std::mem::take(&mut self.replace_only) {
             self.present(window, cx);
+        } else {
+            self.refit(window, cx);
         }
     }
 
@@ -391,6 +482,7 @@ impl QuickView {
         self.page = page;
         self.style_open = false;
         self.run(window, cx);
+        self.refit(window, cx);
     }
 
     fn on_copy(&mut self, _: &CopyResult, _: &mut Window, cx: &mut Context<Self>) {
@@ -456,6 +548,7 @@ impl QuickView {
         self.style_open = false;
         cx.defer(|cx| hub::with_main(cx, |v, window, cx| v.refresh_lists(window, cx)));
         self.run(window, cx);
+        self.refit(window, cx);
     }
 
     pub fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -505,6 +598,15 @@ impl QuickView {
             }
         }
         cx.notify();
+        if hub(cx).settings.popup_fit && self.hwnd != 0 {
+            // Off screen, in place: the self-test photographs the fitted size.
+            let rect = win::bounds(self.hwnd());
+            let scale = win::dpi(self.hwnd()) as f32 / 96.0;
+            let area = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: (1920.0 * scale) as i32, bottom: (1040.0 * scale) as i32 };
+            let (w, h) = self.fit_size(area, scale, window);
+            let hwnd = self.hwnd;
+            hub::later(cx, move || win::set_bounds(hwnd as HWND, rect.left, rect.top, (w * scale) as i32, (h * scale) as i32));
+        }
     }
 
     // ------------------------------------------------------------ drawing
@@ -627,13 +729,13 @@ impl QuickView {
             .child(answer_area(content, busy, &self.answer_flip, p))
     }
 
-    fn translator(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn translator(&self, menu_h: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let top = h_flex().pb(px(10.)).child(
             Select::new(&self.target)
                 .w(px(270.))
                 .h(px(38.))
                 .menu_width(px(300.))
-                .menu_max_h(px(230.))
+                .menu_max_h(menu_h)
                 .search_placeholder(i18n::tr("lang.search"))
                 .highlight_matches(true),
         );
@@ -763,7 +865,8 @@ impl QuickView {
                     this.tone_pick = TONE_KEYS.iter().position(|c| *c == s.write_tone);
                 }
                 cx.notify();
-            }));
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, window, cx| this.refit(window, cx)));
         // The style panel drops from its button above: a short fade with a few pixels of travel.
         let content = if open { rise(div().size_full().child(self.style_panel(cx)), "style-panel", -4.).into_any_element() } else { self.write_result(cx) };
         v_flex()
@@ -782,6 +885,41 @@ impl QuickView {
     }
 }
 
+// Sizes in logical pixels, measured on the drawn window (see the self-test's quick-* pictures).
+const LINE: f32 = 24.0;
+const MIN_W: f32 = 520.0;
+const MAX_W: f32 = 860.0;
+/// Width and height around the text, and the smallest height: header, language row or detected
+/// language, the answer box's frame and padding, the buttons and the margins.
+const TRANSLATE_CHROME: (f32, f32, f32) = (56.0, 208.0, 276.0);
+const WRITE_CHROME: (f32, f32, f32) = (44.0, 208.0, 240.0);
+const PROBLEM_H: f32 = 150.0;
+const STYLE_PANEL_H: f32 = 340.0;
+/// Where the language list starts, from the window's top, plus a margin below it.
+const MENU_TOP: f32 = 130.0;
+
+/// The longest line, the summed width of all lines unwrapped, and the number of lines drawn when
+/// wrapped at `wrap` — for 16 px text, as the answer box draws it.
+fn measure(text: &SharedString, wrap: Option<f32>, window: &mut Window) -> (f32, f32, usize) {
+    let style = window.text_style();
+    let run = TextRun { len: text.len(), font: style.font(), color: style.color, background_color: None, underline: None, strikethrough: None };
+    match window.text_system().shape_text(text.clone(), px(16.), &[run], wrap.map(px), None) {
+        Ok(lines) => {
+            let widths = lines.iter().map(|l| f32::from(l.unwrapped_layout.width));
+            let longest = widths.clone().fold(0.0, f32::max);
+            let total = widths.sum();
+            let count = lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
+            (longest, total, count)
+        }
+        // Without shaping, a rough guess: 8.5 px a character.
+        Err(_) => {
+            let chars = text.chars().count() as f32 * 8.5;
+            let lines = wrap.map(|w| (chars / w.max(1.0)).ceil() as usize + text.lines().count()).unwrap_or(1);
+            (chars, chars, lines)
+        }
+    }
+}
+
 impl Focusable for QuickView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -789,9 +927,11 @@ impl Focusable for QuickView {
 }
 
 impl Render for QuickView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
-        let page: AnyElement = if self.page == 1 { self.writer(cx).into_any_element() } else { self.translator(cx).into_any_element() };
+        // The language list opens below its button and must fit in the window, however small.
+        let menu_h = (window.viewport_size().height - px(MENU_TOP)).clamp(px(140.), px(320.));
+        let page: AnyElement = if self.page == 1 { self.writer(cx).into_any_element() } else { self.translator(menu_h, cx).into_any_element() };
         v_flex()
             .id("quick")
             .key_context("Quick")

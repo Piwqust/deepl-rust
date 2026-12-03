@@ -56,6 +56,20 @@ pub fn steps() -> Vec<Step> {
         snap_quick("quick-translate-dark"),
         Box::new(|cx, _, _| {
             set_theme(false, cx);
+            hub::with_quick(cx, |v, window, cx| v.test_show(0, "Hi", Some("Привет"), false, window, cx));
+        }),
+        snap_quick("quick-translate-short"),
+        Box::new(|cx, _, _| {
+            let long = "Das Treffen wurde auf Montagmorgen verschoben, weil mehrere Kollegen noch auf Dienstreise sind und erst am Wochenende zurückkehren. \
+                Bitte senden Sie mir den Bericht vor Freitag, damit ich genug Zeit habe, ihn durchzulesen und meine Anmerkungen vorzubereiten. \
+                Falls Sie Fragen zu den Zahlen im dritten Abschnitt haben, schreiben Sie mir einfach eine kurze Nachricht.\n\n\
+                Außerdem möchte ich daran erinnern, dass die neue Version der Präsentation bis Mittwoch fertig sein muss. \
+                Die Kunden erwarten eine klare Übersicht über die Ergebnisse des letzten Quartals und einen realistischen Plan für das nächste Jahr.";
+            hub::with_quick(cx, |v, window, cx| v.test_show(0, long, Some(long), false, window, cx));
+        }),
+        snap_quick("quick-translate-long"),
+        Box::new(|cx, _, _| {
+            set_theme(false, cx);
             hub::with_quick(cx, |v, window, cx| v.test_show(0, "Loading", None, false, window, cx));
         }),
         snap_quick("quick-busy"),

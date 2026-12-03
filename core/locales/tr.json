@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "Çince (Geleneksel)",
   "lang.ZH": "Çince",
   "lang.JA": "Japonca",
-  "lang.KO": "Korece"
+  "lang.KO": "Korece",
+  "set.popup_fit": "Mini pencereyi metne sığdır",
+  "set.popup_fit_desc": "Kısa bir ifade küçük, uzun bir metin kaydırılabilen büyük bir pencerede açılır.",
+  "set.auto_update": "Otomatik güncelle",
+  "set.auto_update_desc": "GitHub'daki yeni sürümler arka planda indirilir, doğrulanır ve kurulur; hiçbir pencere açık değilken DeepL Rust yeniden başlar.",
+  "upd.downloading": "{0} sürümü indiriliyor…",
+  "upd.ready": "{0} sürümü kuruldu, yeniden başlatınca açılacak.",
+  "upd.restart": "Şimdi yeniden başlat"
 }

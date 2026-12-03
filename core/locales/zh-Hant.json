@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "中文（繁體）",
   "lang.ZH": "中文",
   "lang.JA": "日語",
-  "lang.KO": "韓語"
+  "lang.KO": "韓語",
+  "set.popup_fit": "迷你視窗配合文字大小",
+  "set.popup_fit_desc": "短句使用小視窗，長文字使用可捲動的大視窗。",
+  "set.auto_update": "自動更新",
+  "set.auto_update_desc": "在背景從 GitHub 下載、驗證並安裝新版本；沒有開啟的視窗時 DeepL Rust 會自動重新啟動。",
+  "upd.downloading": "正在下載版本 {0}…",
+  "upd.ready": "版本 {0} 已安裝，重新啟動後生效。",
+  "upd.restart": "立即重新啟動"
 }

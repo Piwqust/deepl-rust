@@ -74,6 +74,19 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
 }
 
 /// One running copy per Windows session. Returns false if another copy already runs.
+/// Waits up to `millis` for another process to end (the copy an update replaces).
+pub fn wait_for_exit(pid: u32, millis: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !process.is_null() {
+            WaitForSingleObject(process, millis);
+            CloseHandle(process);
+        }
+    }
+}
+
 pub fn single_instance() -> bool {
     let name = wide("Local\\DeepLRust.SingleInstance");
     unsafe {

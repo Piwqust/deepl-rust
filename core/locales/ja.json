@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "中国語（繁体字）",
   "lang.ZH": "中国語",
   "lang.JA": "日本語",
-  "lang.KO": "韓国語"
+  "lang.KO": "韓国語",
+  "set.popup_fit": "ミニウィンドウをテキストに合わせる",
+  "set.popup_fit_desc": "短い文は小さなウィンドウ、長い文章はスクロールできる大きなウィンドウで表示します。",
+  "set.auto_update": "自動的に更新",
+  "set.auto_update_desc": "GitHub の新しいバージョンをバックグラウンドでダウンロード・検証・インストールし、ウィンドウが開いていないときに DeepL Rust を再起動します。",
+  "upd.downloading": "バージョン {0} をダウンロード中…",
+  "upd.ready": "バージョン {0} をインストールしました。再起動後に有効になります。",
+  "upd.restart": "今すぐ再起動"
 }

@@ -36,6 +36,8 @@ const WM_REFRESH_TRAY: u32 = WM_APP + 2;
 const WM_STOP: u32 = WM_APP + 3;
 const WM_SHOW_REQUEST: u32 = WM_APP + 4;
 const WM_RECONFIGURE: u32 = WM_APP + 5;
+const WM_QUIT_REQUEST: u32 = WM_APP + 6;
+const WM_WATCH_MOUSE: u32 = WM_APP + 7;
 // Tray events with NOTIFYICON_VERSION_4: a click or Enter on the icon.
 const NIN_SELECT: u32 = WM_USER;
 const NIN_KEYSELECT: u32 = WM_USER + 1;
@@ -64,6 +66,8 @@ const MENU_SCREEN: usize = 6;
 /// Whether Ctrl+C+C is acted on.
 pub static GESTURE_ON: AtomicBool = AtomicBool::new(true);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// The mini window while it is shown: a mouse button pressed outside it is reported.
+static WATCHED: AtomicIsize = AtomicIsize::new(0);
 static TOOLTIP: Mutex<String> = Mutex::new(String::new());
 /// F24 presses seen; the self-test sends this harmless key to prove Raw Input works.
 pub static F24_SEEN: AtomicU32 = AtomicU32::new(0);
@@ -122,6 +126,8 @@ pub enum SysEvent {
     Tray(TrayCommand),
     /// A shortcut could not be registered: another program owns it.
     HotkeyTaken(String),
+    /// A mouse button went down outside the watched window (see `watch_clicks`).
+    ClickOutside,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -215,6 +221,22 @@ pub fn signal_running_instance() -> bool {
     unsafe {
         let running = FindWindowW(wide(CLASS).as_ptr(), null());
         !running.is_null() && PostMessageW(running, WM_SHOW_REQUEST, 0, 0) != 0
+    }
+}
+
+/// Asks an already running DeepL Rust to quit, as its tray menu would. Returns false if none runs.
+pub fn signal_quit() -> bool {
+    unsafe {
+        let running = FindWindowW(wide(CLASS).as_ptr(), null());
+        !running.is_null() && PostMessageW(running, WM_QUIT_REQUEST, 0, 0) != 0
+    }
+}
+
+/// Reports mouse clicks outside `window` (0: stop). The mouse is read through Raw Input only
+/// while a window is watched, so the system thread is not woken by every move the rest of the time.
+pub fn watch_clicks(window: isize) {
+    if WATCHED.swap(window, Ordering::SeqCst) != window {
+        post(WM_WATCH_MOUSE);
     }
 }
 
@@ -369,7 +391,14 @@ unsafe fn on_raw_input(window: HWND, handle: HRAWINPUT) {
     let mut size = std::mem::size_of::<RAWINPUT>() as u32;
     let read = GetRawInputData(handle, RID_INPUT, &mut input as *mut _ as *mut c_void, &mut size,
         std::mem::size_of::<RAWINPUTHEADER>() as u32);
-    if read == u32::MAX || input.header.dwType != RIM_TYPEKEYBOARD {
+    if read == u32::MAX {
+        return;
+    }
+    if input.header.dwType == RIM_TYPEMOUSE {
+        on_mouse(input.data.mouse.Anonymous.Anonymous.usButtonFlags as u32);
+        return;
+    }
+    if input.header.dwType != RIM_TYPEKEYBOARD {
         return;
     }
     let key = input.data.keyboard.VKey;
@@ -406,6 +435,37 @@ unsafe fn on_raw_input(window: HWND, handle: HRAWINPUT) {
         }
         Some(Press::Gesture { first }) => begin_fetch(window, Trigger::Gesture, first),
         None => {}
+    }
+}
+
+unsafe fn register_mouse(window: HWND, on: bool) {
+    let device = if on {
+        RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: window }
+    } else {
+        RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_REMOVE, hwndTarget: null_mut() }
+    };
+    RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32);
+}
+
+/// Any button down: left, right, middle, back or forward.
+const BUTTONS_DOWN: u32 = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN
+    | RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN;
+
+unsafe fn on_mouse(buttons: u32) {
+    if buttons & BUTTONS_DOWN == 0 {
+        return;
+    }
+    let watched = WATCHED.load(Ordering::SeqCst) as HWND;
+    if watched.is_null() || IsWindowVisible(watched) == 0 {
+        return;
+    }
+    let mut cursor = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut cursor);
+    let mut rect: RECT = std::mem::zeroed();
+    GetWindowRect(watched, &mut rect);
+    let inside = cursor.x >= rect.left && cursor.x < rect.right && cursor.y >= rect.top && cursor.y < rect.bottom;
+    if !inside {
+        emit(SysEvent::ClickOutside);
     }
 }
 
@@ -646,6 +706,14 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         }
         WM_SHOW_REQUEST => {
             emit(SysEvent::Tray(TrayCommand::Open));
+            0
+        }
+        WM_QUIT_REQUEST => {
+            emit(SysEvent::Tray(TrayCommand::Quit));
+            0
+        }
+        WM_WATCH_MOUSE => {
+            register_mouse(window, WATCHED.load(Ordering::SeqCst) != 0);
             0
         }
         WM_REFRESH_TRAY => {

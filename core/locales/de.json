@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "Chinesisch (traditionell)",
   "lang.ZH": "Chinesisch",
   "lang.JA": "Japanisch",
-  "lang.KO": "Koreanisch"
+  "lang.KO": "Koreanisch",
+  "set.popup_fit": "Mini-Fenster an den Text anpassen",
+  "set.popup_fit_desc": "Kurze Sätze bekommen ein kleines Fenster, lange Texte ein großes mit Bildlauf.",
+  "set.auto_update": "Automatisch aktualisieren",
+  "set.auto_update_desc": "Neue Versionen von GitHub werden im Hintergrund geladen, geprüft und installiert; DeepL Rust startet neu, wenn kein Fenster offen ist.",
+  "upd.downloading": "Version {0} wird geladen…",
+  "upd.ready": "Version {0} ist installiert und startet nach einem Neustart.",
+  "upd.restart": "Jetzt neu starten"
 }

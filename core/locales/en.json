@@ -183,7 +183,7 @@
   "set.ignore_empty": "Ignore empty selection",
   "set.ignore_empty_desc": "Do not open the mini window when nothing was copied.",
   "set.blur_hide": "Hide mini window on focus loss",
-  "set.blur_hide_desc": "Clicking in another window closes the mini window.",
+  "set.blur_hide_desc": "Clicking anywhere outside the mini window closes it.",
   "set.autostart": "Launch at Windows sign-in",
   "set.autostart_desc": "Starts in the system tray ready for Ctrl+C+C.",
   "set.close": "When closing the main window",
@@ -290,7 +290,7 @@
   "about.subtitle": "DeepL Rust {0} · GPUI Kit {1}",
   "about.version": "Version",
   "about.updates": "Updates",
-  "about.updates_desc": "New releases are published on GitHub.",
+  "about.updates_desc": "New versions come from GitHub releases.",
   "about.check_updates": "Check for updates",
   "about.releases": "Releases",
   "about.license": "License",
@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "Chinese (Traditional)",
   "lang.ZH": "Chinese",
   "lang.JA": "Japanese",
-  "lang.KO": "Korean"
+  "lang.KO": "Korean",
+  "set.popup_fit": "Fit the mini window to the text",
+  "set.popup_fit_desc": "A short phrase gets a small window, a long text a large one that scrolls.",
+  "set.auto_update": "Update automatically",
+  "set.auto_update_desc": "New versions from GitHub are downloaded, checked and installed in the background; DeepL Rust restarts when no window is open.",
+  "upd.downloading": "Downloading version {0}…",
+  "upd.ready": "Version {0} is installed. It starts after a restart.",
+  "upd.restart": "Restart now"
 }

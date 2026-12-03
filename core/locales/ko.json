@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "중국어(번체)",
   "lang.ZH": "중국어",
   "lang.JA": "일본어",
-  "lang.KO": "한국어"
+  "lang.KO": "한국어",
+  "set.popup_fit": "미니 창을 텍스트에 맞추기",
+  "set.popup_fit_desc": "짧은 문장은 작은 창, 긴 텍스트는 스크롤되는 큰 창으로 표시합니다.",
+  "set.auto_update": "자동으로 업데이트",
+  "set.auto_update_desc": "GitHub의 새 버전을 백그라운드에서 다운로드하고 확인한 뒤 설치하며, 열린 창이 없을 때 DeepL Rust를 다시 시작합니다.",
+  "upd.downloading": "버전 {0} 다운로드 중…",
+  "upd.ready": "버전 {0}이(가) 설치되었습니다. 다시 시작하면 적용됩니다.",
+  "upd.restart": "지금 다시 시작"
 }

@@ -476,5 +476,12 @@
   "lang.ZH-HANT": "Chino (tradicional)",
   "lang.ZH": "Chino",
   "lang.JA": "Japonés",
-  "lang.KO": "Coreano"
+  "lang.KO": "Coreano",
+  "set.popup_fit": "Ajustar la miniventana al texto",
+  "set.popup_fit_desc": "Una frase corta obtiene una ventana pequeña; un texto largo, una grande con desplazamiento.",
+  "set.auto_update": "Actualizar automáticamente",
+  "set.auto_update_desc": "Las nuevas versiones de GitHub se descargan, verifican e instalan en segundo plano; DeepL Rust se reinicia cuando no hay ninguna ventana abierta.",
+  "upd.downloading": "Descargando la versión {0}…",
+  "upd.ready": "La versión {0} está instalada y se iniciará tras reiniciar.",
+  "upd.restart": "Reiniciar ahora"
 }

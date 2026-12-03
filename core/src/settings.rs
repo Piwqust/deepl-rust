@@ -124,8 +124,12 @@ pub struct Settings {
     /// "system", "light" or "dark".
     pub theme: String,
     pub font_size: u32,
-    /// The mini window hides when it loses focus.
+    /// The mini window hides when it loses focus or the mouse is pressed outside it.
     pub popup_hides_on_blur: bool,
+    /// The mini window takes the size of its text; off: the size the owner last gave it.
+    pub popup_fit: bool,
+    /// Download and install new releases from GitHub on its own.
+    pub auto_update: bool,
     pub history: bool,
     pub history_limit: usize,
     pub write_style: String,
@@ -180,6 +184,8 @@ impl Default for Settings {
             theme: "system".into(),
             font_size: 16,
             popup_hides_on_blur: true,
+            popup_fit: true,
+            auto_update: true,
             history: true,
             history_limit: 500,
             write_style: "default".into(),

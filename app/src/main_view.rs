@@ -26,7 +26,7 @@ use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, CHAR_LIMIT, STYLE_KEYS, TONE_KEYS};
+use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, UpdateState, CHAR_LIMIT, STYLE_KEYS, TONE_KEYS};
 use crate::quick::{lang_select, refresh_select, LangDelegate, LangSelect};
 use crate::theme::pal;
 use crate::widgets::{answer_area, badges, button, heading, hline, icon_button, ico, keys, problem, rise, section, setting_row, tab, toast, TabType, Toast, Flip, Changes, arrive, arrive_flow, new_row, tool_icon, vline, webkey, ease_enter, ENTER, EXIT, TOAST_FOR};
@@ -167,8 +167,6 @@ pub struct MainView {
     proxy_password_input: Entity<InputState>,
     /// «Восстановить все настройки по умолчанию» was pressed once.
     reset_armed: bool,
-    update_status: Option<String>,
-    update_task: Option<Task<()>>,
     /// Windows' recognition languages, read once when the section is first shown.
     ocr_languages: Option<Vec<(String, String)>>,
     _subscriptions: Vec<Subscription>,
@@ -351,8 +349,6 @@ impl MainView {
             proxy_user_input,
             proxy_password_input,
             reset_armed: false,
-            update_status: None,
-            update_task: None,
             ocr_languages: None,
             _subscriptions: subscriptions,
         };
@@ -2064,6 +2060,7 @@ impl MainView {
                 setting_row(&i18n::tr("set.inject_copy"), &i18n::tr("set.inject_copy_desc"), self.switch("inject", s.inject_copy, cx, |s, v| s.inject_copy = v), p).into_any_element(),
                 setting_row(&i18n::tr("set.ignore_empty"), &i18n::tr("set.ignore_empty_desc"), self.switch("ignore-empty", s.ignore_empty, cx, |s, v| s.ignore_empty = v), p).into_any_element(),
                 setting_row(&i18n::tr("set.blur_hide"), &i18n::tr("set.blur_hide_desc"), self.switch("blur-hide", s.popup_hides_on_blur, cx, |s, v| s.popup_hides_on_blur = v), p).into_any_element(),
+                setting_row(&i18n::tr("set.popup_fit"), &i18n::tr("set.popup_fit_desc"), self.switch("popup-fit", s.popup_fit, cx, |s, v| s.popup_fit = v), p).into_any_element(),
                 setting_row(
                     &i18n::tr("set.autostart"),
                     &i18n::tr("set.autostart_desc"),
@@ -2289,22 +2286,6 @@ impl MainView {
             ))
     }
 
-    fn check_update(&mut self, cx: &mut Context<Self>) {
-        self.update_status = Some(i18n::tr("upd.checking"));
-        self.update_task = Some(cx.spawn(async move |this: WeakEntity<MainView>, cx: &mut AsyncApp| {
-            let result = cx.background_executor().spawn(async { update::newer_release() }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.update_task = None;
-                this.update_status = Some(match result {
-                    Ok(Some(version)) => i18n::fmt1("upd.available", &version),
-                    Ok(None) => i18n::tr("upd.none"),
-                    Err(e) => i18n::fmt1("upd.err", &e),
-                });
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
 
     /// Reads Windows' recognition languages the first time «Файлы и перевод» is shown.
     fn section_shown(&mut self) {
@@ -2779,8 +2760,18 @@ impl MainView {
         };
         let (working, private) = util::memory_mb();
         let version = i18n::fmt2("about.subtitle", env!("CARGO_PKG_VERSION"), crate::KIT_VERSION);
-        let update_line = self.update_status.clone().unwrap_or_else(|| i18n::tr("about.updates_desc"));
-        let checking = self.update_task.is_some();
+        let state = hub(cx).update.clone();
+        let update_line = match &state {
+            UpdateState::Idle => i18n::tr("about.updates_desc"),
+            UpdateState::Checking => i18n::tr("upd.checking"),
+            UpdateState::Downloading(v) => i18n::fmt1("upd.downloading", v),
+            UpdateState::Ready(v) => i18n::fmt1("upd.ready", v),
+            UpdateState::Current => i18n::tr("upd.none"),
+            UpdateState::Failed(e) => i18n::fmt1("upd.err", e),
+        };
+        let checking = matches!(state, UpdateState::Checking | UpdateState::Downloading(_));
+        let ready = matches!(state, UpdateState::Ready(_));
+        let auto_update = hub(cx).settings.auto_update;
         v_flex()
             .gap(px(16.))
             .child(
@@ -2820,13 +2811,19 @@ impl MainView {
                         &update_line,
                         h_flex()
                             .gap(px(8.))
-                            .child(button("update-check", i18n::tr(if checking { "upd.checking" } else { "about.check_updates" })).disabled(checking).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_update(cx))))
+                            .when(ready, |this| {
+                                this.child(button("update-restart", i18n::tr("upd.restart")).primary().on_click(|_, _, cx| hub::restart_for_update(cx)))
+                            })
+                            .when(!ready, |this| {
+                                this.child(button("update-check", i18n::tr(if checking { "upd.checking" } else { "about.check_updates" })).disabled(checking).on_click(|_, _, cx| hub::check_for_update(cx)))
+                            })
                             .child(button("update-page", i18n::tr("about.releases")).icon(ico("open")).ghost().on_click(|_, _, _| {
                                 shell::open_url(&update::releases_page());
                             })),
                         p,
                     )
                     .into_any_element(),
+                    setting_row(&i18n::tr("set.auto_update"), &i18n::tr("set.auto_update_desc"), self.switch("auto-update", auto_update, cx, |s, v| s.auto_update = v), p).into_any_element(),
                     setting_row(
                         &i18n::tr("about.license"),
                         &i18n::tr("about.license_desc"),
