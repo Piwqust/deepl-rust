@@ -32,9 +32,11 @@ pub type LangSelect = SelectState<LangDelegate>;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-c", CopyResult, Some("Quick")),
-        KeyBinding::new("secondary-e", EditInApp, Some("Quick")),
-        KeyBinding::new("secondary-r", ReplaceSource, Some("Quick")),
+        // Cmd on a Mac, Ctrl elsewhere. ("secondary-" needs a keyboard context KeyBinding::new
+        // does not have: it panics at start.)
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" }, CopyResult, Some("Quick")),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-e" } else { "ctrl-e" }, EditInApp, Some("Quick")),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-r" } else { "ctrl-r" }, ReplaceSource, Some("Quick")),
         KeyBinding::new("escape", CloseQuick, Some("Quick")),
     ]);
 }
