@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, macos-port]
+    branches: [main]
   pull_request:
 
 env:
@@ -23,6 +23,16 @@ jobs:
         run: cargo test -p deepl-rust-core -p deepl-rust
       - name: Release build
         run: cargo build --release -p deepl-rust
+      # Starts the app for real, off screen (the self-test's own mode), so a start-up panic fails CI.
+      - name: Self-test start
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "selftest"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $p = Start-Process target/release/deepl-rust.exe -ArgumentList "--selftest", "`"$dir`"" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "self-test did not finish" }
+          if (-not (Test-Path (Join-Path $dir "report.json"))) { throw "self-test wrote no report (exit $($p.ExitCode))" }
+          Get-Content (Join-Path $dir "report.json") -TotalCount 12
       - uses: actions/upload-artifact@v4
         with:
           name: deepl-rust-windows-x64

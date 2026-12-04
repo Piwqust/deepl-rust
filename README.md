@@ -172,7 +172,7 @@ On a Mac the gesture is <kbd>⌘</kbd>+<kbd>C</kbd>+<kbd>C</kbd> (as in DeepL's 
 Requires Windows 10/11 (x64) and [Rust](https://rustup.rs/) 1.85+.
 
 ```powershell
-# Check lints and run all 50 unit tests
+# Check lints and run the unit tests
 cargo clippy -p deepl-rust-core -p deepl-rust --all-targets -- -D warnings
 cargo test -p deepl-rust-core -p deepl-rust
 

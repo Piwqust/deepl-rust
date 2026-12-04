@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0 (2026-12-04)
+
+- **macOS build (beta):** `DeepL-Rust-0.9.0-macos-universal.dmg`, one `DeepL Rust.app` for Apple
+  silicon and Intel, macOS 13 or later. It lives in the menu bar; `⌘C+C` translates the selection
+  (a listen-only event tap feeding the same detector as Windows), the shortcuts keep Control
+  (`⌃⌥W`, `⌃⌥O`, `⌃⌥T`), Apple Vision reads pictures and screen captures (`screencapture`), the
+  sign-in and history are sealed with a key in the login Keychain, and HTTP runs on the system's
+  TLS and proxy settings. Settings → *Permissions* shows Input Monitoring, Accessibility and
+  Screen Recording with buttons to System Settings; Mac menus and `⌘` keys; *Open at login*;
+  Finder's *Open With*. The app is signed ad hoc, not notarized: the README has the first-launch
+  steps. It was built and checked on GitHub's macOS runners only (`docs/MACOS_PORT.md` lists what
+  still needs a real Mac); a Mac build reports new versions but does not replace itself.
+- **Windows unchanged:** the Windows files under `core/src/sys` are untouched; the platform seam
+  only moved `Url` into `net/url.rs` and the file dialogs behind one helper.
+
 ## 0.8.0 (2026-12-04)
 
 - **Installs itself like a Windows app:** the downloaded `deepl-rust.exe` copies itself into
