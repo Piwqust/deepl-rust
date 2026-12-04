@@ -112,3 +112,6 @@ mod tests {
         assert!(bundle_of(Path::new("/usr/local/bin/deepl-rust")).is_none());
     }
 }
+
+/// The Windows jump list and menu labels follow the interface language; nothing to relabel here.
+pub fn relabel(_label: &str) {}

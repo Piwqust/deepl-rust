@@ -31,6 +31,9 @@ pub mod window;
 pub mod neutral;
 #[cfg(not(windows))]
 pub mod events;
+#[cfg(not(windows))]
+#[path = "look_plain.rs"]
+pub mod look;
 
 // macOS: AppKit, Quartz events, Vision and the Keychain.
 #[cfg(target_os = "macos")]

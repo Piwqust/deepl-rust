@@ -54,6 +54,22 @@ pub enum TrayCommand {
     ToggleGesture,
     Settings,
     Quit,
+    /// From a jump list action or a second start's `--action write`: the Write page.
+    Write,
+}
+
+impl TrayCommand {
+    /// The `--action <name>` names (the Windows jump list's, and a second start's on every system).
+    pub fn from_action(name: &str) -> Option<TrayCommand> {
+        Some(match name {
+            "clipboard" => TrayCommand::TranslateClipboard,
+            "screen" => TrayCommand::ScreenCapture,
+            "write" => TrayCommand::Write,
+            "settings" => TrayCommand::Settings,
+            "open" => TrayCommand::Open,
+            _ => return None,
+        })
+    }
 }
 
 pub enum SysEvent {
@@ -67,4 +83,7 @@ pub enum SysEvent {
     ClickOutside,
     /// Files to translate, handed over by a second start or by Finder's "Open With".
     OpenFiles(Vec<std::path::PathBuf>),
+    /// The system's accent colour or light/dark mode changed (Windows reports it; kept for parity).
+    #[allow(dead_code)]
+    ColorsChanged,
 }

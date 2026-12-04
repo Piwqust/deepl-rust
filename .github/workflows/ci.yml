@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, macos-port, linux-port]
+    branches: [main, macos-port, linux-port, linux-v0.10]
   pull_request:
 
 env:

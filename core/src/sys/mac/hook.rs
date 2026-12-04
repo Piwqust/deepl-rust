@@ -227,6 +227,11 @@ pub fn running() -> bool {
     UnixStream::connect(socket_path()).is_ok()
 }
 
+/// Hands an action (`clipboard`, `screen`, `write`, `settings`, `open`) to the running copy.
+pub fn send_action(name: &str) -> bool {
+    send_to_running(&format!("action\n{name}"))
+}
+
 /// Hands files to the running DeepL Rust to translate. Returns false if none runs.
 pub fn send_files(files: &[PathBuf]) -> bool {
     let list = files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("
@@ -258,7 +263,11 @@ fn listen_for_second_start() {
                 "show" => emit(SysEvent::Tray(TrayCommand::Open)),
                 "quit" => emit(SysEvent::Tray(TrayCommand::Quit)),
                 other => {
-                    if let Some(list) = other.strip_prefix("files
+                    if let Some(name) = other.strip_prefix("action\n") {
+                        if let Some(command) = TrayCommand::from_action(name.trim()) {
+                            emit(SysEvent::Tray(command));
+                        }
+                    } else if let Some(list) = other.strip_prefix("files
 ") {
                         let files: Vec<PathBuf> = list.lines().filter(|l| !l.trim().is_empty()).map(PathBuf::from).collect();
                         if !files.is_empty() {
