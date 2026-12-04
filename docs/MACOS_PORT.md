@@ -50,6 +50,14 @@ costs some milliseconds at the first window; not measured.
 * The core unit tests pass on macOS, including the Mac-only ones: Keychain sealing round trip
   and tamper check (with a test key), Carbon hot key mapping, window frame flipping, BMP header,
   bundle detection, and the Mac locale files.
+* **The app starts and draws on macOS** (CI step "Smoke start", on the runner's macOS VM with a
+  logged-in desktop): GPUI compiles its shaders at run time and opens the main window on the
+  account page, the menu-bar template icon appears, the title bar leaves room for the traffic
+  lights, the Mac wording and the Permissions section show, and `deepl-rust --quit` reaches the
+  running copy over `instance.sock` and quits it. The screenshot from that run:
+  [`docs/screenshots/macos-ci-smoke.png`](screenshots/macos-ci-smoke.png). This run caught a
+  start-up panic (a key binding GPUI could not parse) that affected Windows as well; CI now also
+  starts the Windows app off screen (`--selftest`).
 * The bundle passes `plutil -lint`, `codesign --verify --deep --strict`, and the DMG is created.
 * Windows is unchanged: the `windows-latest` job (clippy, tests, release build) stays green, and
   the Windows auto-updater still finds `deepl-rust.exe` and `deepl-rust.exe.sha256` on the release.
@@ -59,8 +67,9 @@ costs some milliseconds at the first window; not measured.
 Nothing below has been observed working; each is written from Apple's documentation and the
 crates' sources and may need fixes once someone runs the app:
 
-1. **Start-up at all**: the app was never launched. GPUI's runtime shader compile, the menu-bar
-   icon, the first window.
+1. **Start-up from the bundle on a real Mac**: the CI smoke run starts the bare binary on a VM
+   (no bundle, no Gatekeeper, no permissions granted, software display). The `.app` from the
+   `.dmg`, the menu-bar menu itself, Retina scaling and a real GPU are untested.
 2. **The mini window as a non-activating panel**: that it takes the keyboard without activating
    the app, appears over full-screen apps and other Spaces, and that hiding it returns the keys.
 3. **Cmd+C+C**: the event tap after the Input Monitoring grant and a restart; that macOS fills
