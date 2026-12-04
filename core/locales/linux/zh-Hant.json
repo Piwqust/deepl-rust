@@ -1,0 +1,15 @@
+{
+  "toast.proxy_system": "正在使用環境變數中的代理伺服器",
+  "set.autostart": "登入時啟動",
+  "set.autostart_desc": "在背景啟動；若桌面有系統匣，則顯示在系統匣中。",
+  "set.close_desc": "在背景時，DeepL Rust 會保持快速鍵可用；若桌面有系統匣，則留在系統匣中。",
+  "adv.proxy_system": "目前使用環境變數中的代理伺服器（https_proxy、all_proxy）。",
+  "ocr.default_desc": "若 Tesseract 提供，則使用英文與系統語言。最多可選 3 種語言；可透過發行版的 tesseract-ocr 語言套件加入更多語言。",
+  "look.theme_system": "跟隨系統",
+  "look.renderer_sw": "軟體（僅限 Windows）",
+  "acc.note": "DeepL Rust 透過 DeepL 官方 MCP 伺服器連線，並使用保存在桌面金鑰圈（Secret Service）中的金鑰加密你的工作階段。你的密碼永遠不會被看到。",
+  "err.no_text_in_picture": "在此圖片中找不到文字：不支援裝飾字型與藝術字。",
+  "err.dpapi": "無法加密資料：沒有金鑰圈，也沒有私人金鑰檔案",
+  "err.ocr_tesseract": "文字辨識需要 Tesseract：請安裝 tesseract-ocr 套件（其他語言請安裝 tesseract-ocr-<語言>）。",
+  "sc.translate_selection": "翻譯所選文字"
+}

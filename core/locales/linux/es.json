@@ -1,0 +1,15 @@
+{
+  "toast.proxy_system": "Usando el proxy del entorno",
+  "set.autostart": "Iniciar al iniciar sesión",
+  "set.autostart_desc": "Se inicia en segundo plano, en la bandeja si el escritorio muestra una.",
+  "set.close_desc": "En segundo plano, DeepL Rust mantiene activos sus atajos y permanece en la bandeja si el escritorio muestra una.",
+  "adv.proxy_system": "Se está usando el proxy del entorno (https_proxy, all_proxy).",
+  "ocr.default_desc": "Se usan el inglés y el idioma del sistema si Tesseract los tiene. Puedes elegir hasta 3 idiomas; añade más con los paquetes de idioma tesseract-ocr de tu distribución.",
+  "look.theme_system": "Igual que el sistema",
+  "look.renderer_sw": "Software (solo Windows)",
+  "acc.note": "DeepL Rust se conecta mediante el servidor MCP oficial de DeepL y cifra tu sesión con una clave guardada en el llavero de tu escritorio (Secret Service). Nunca ve tu contraseña.",
+  "err.no_text_in_picture": "No se encontró texto en esta imagen: no se admiten fuentes decorativas ni rótulos estilizados.",
+  "err.dpapi": "No se pudieron cifrar los datos: no hay llavero ni archivo de clave privado",
+  "err.ocr_tesseract": "El reconocimiento de texto necesita Tesseract: instala el paquete tesseract-ocr (y tesseract-ocr-<idioma> para más idiomas).",
+  "sc.translate_selection": "Traducir el texto seleccionado"
+}

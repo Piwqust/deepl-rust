@@ -1,0 +1,15 @@
+{
+  "toast.proxy_system": "Proxy aus der Umgebung wird verwendet",
+  "set.autostart": "Bei der Anmeldung starten",
+  "set.autostart_desc": "Startet im Hintergrund, im Infobereich, wo die Arbeitsumgebung einen anzeigt.",
+  "set.close_desc": "Im Hintergrund hält DeepL Rust seine Tastenkürzel aktiv und bleibt im Infobereich, wo die Arbeitsumgebung einen anzeigt.",
+  "adv.proxy_system": "Derzeit wird der Proxy aus der Umgebung verwendet (https_proxy, all_proxy).",
+  "ocr.default_desc": "Englisch und Ihre Systemsprache werden verwendet, sofern Tesseract sie hat. Sie können bis zu 3 Sprachen wählen; weitere fügen Sie mit den tesseract-ocr-Sprachpaketen Ihrer Distribution hinzu.",
+  "look.theme_system": "Wie das System",
+  "look.renderer_sw": "Software (nur Windows)",
+  "acc.note": "DeepL Rust verbindet sich über den offiziellen MCP-Server von DeepL und verschlüsselt Ihre Sitzung mit einem Schlüssel aus dem Schlüsselbund Ihrer Arbeitsumgebung (Secret Service). Ihr Passwort wird nie gesehen.",
+  "err.no_text_in_picture": "In diesem Bild wurde kein Text gefunden: Zierschriften und gestaltete Schriftzüge werden nicht unterstützt.",
+  "err.dpapi": "Daten konnten nicht verschlüsselt werden: kein Schlüsselbund und keine private Schlüsseldatei",
+  "err.ocr_tesseract": "Die Texterkennung braucht Tesseract: Installieren Sie das Paket tesseract-ocr (und tesseract-ocr-<Sprache> für weitere Sprachen).",
+  "sc.translate_selection": "Markierten Text übersetzen"
+}

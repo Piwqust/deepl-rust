@@ -1,0 +1,15 @@
+{
+  "toast.proxy_system": "環境変数のプロキシを使用しています",
+  "set.autostart": "サインイン時に起動",
+  "set.autostart_desc": "バックグラウンドで起動し、デスクトップにトレイがあればそこに表示されます。",
+  "set.close_desc": "バックグラウンドではショートカットが有効なまま、デスクトップにトレイがあればそこに常駐します。",
+  "adv.proxy_system": "現在、環境変数のプロキシ（https_proxy、all_proxy）を使用しています。",
+  "ocr.default_desc": "Tesseract にあれば英語とシステムの言語を使用します。最大 3 言語まで選べます。言語はディストリビューションの tesseract-ocr 言語パッケージで追加できます。",
+  "look.theme_system": "システムに合わせる",
+  "look.renderer_sw": "ソフトウェア（Windows のみ）",
+  "acc.note": "DeepL Rust は DeepL 公式の MCP サーバー経由で接続し、デスクトップのキーリング（Secret Service）に保存した鍵でセッションを暗号化します。パスワードが見られることはありません。",
+  "err.no_text_in_picture": "この画像からテキストが見つかりませんでした。装飾フォントや装飾文字には対応していません。",
+  "err.dpapi": "データを暗号化できませんでした。キーリングも専用の鍵ファイルもありません",
+  "err.ocr_tesseract": "文字認識には Tesseract が必要です。tesseract-ocr パッケージ（他の言語には tesseract-ocr-<言語>）をインストールしてください。",
+  "sc.translate_selection": "選択したテキストを翻訳"
+}
