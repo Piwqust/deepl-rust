@@ -299,8 +299,17 @@ mod tests {
         assert_eq!(Hotkey::from_event("\u{17}", true, false, false, false), Some(Hotkey::new(2, 0x57)), "Ctrl+W as a control character");
         assert_eq!(Hotkey::from_event("\u{F705}", false, false, true, false), Some(Hotkey::new(4, 0x71)));
         assert_eq!(Hotkey::from_event("w", false, false, false, false), None, "a modifier is required");
-        assert_eq!(Hotkey::new(3, 0x57).label(), "Ctrl + Alt + W");
-        assert_eq!(Hotkey::new(4, 0x71).label(), "Shift + F2");
+        // Each system writes shortcuts its own way (macOS: modifier glyphs, Control first).
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(Hotkey::new(3, 0x57).label(), "Ctrl + Alt + W");
+            assert_eq!(Hotkey::new(4, 0x71).label(), "Shift + F2");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(Hotkey::new(3, 0x57).label(), "⌃⌥W");
+            assert_eq!(Hotkey::new(4, 0x71).label(), "⇧F2");
+        }
     }
 
     #[test]
