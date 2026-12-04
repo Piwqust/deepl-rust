@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=DeepL Rust
+GenericName=Translator
+Comment=Unofficial lightweight DeepL desktop client: translate the selection, Write, documents, history
+Exec=deepl-rust
+Icon=io.github.piwqust.DeepLRust
+Terminal=false
+Categories=Office;Utility;TextTools;
+Keywords=translate;translation;deepl;write;
+StartupWMClass=DeepLRust
+StartupNotify=true
+SingleMainWindow=true

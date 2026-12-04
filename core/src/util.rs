@@ -90,6 +90,28 @@ pub fn trim_memory() {
     crate::sys::mac::trim_memory();
 }
 
+/// (resident memory, private memory) of this process, in megabytes, from /proc/self/statm.
+#[cfg(target_os = "linux")]
+pub fn memory_mb() -> (f64, f64) {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let pages: Vec<f64> = statm.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as f64;
+    let mb = |p: f64| (p * page / 1_048_576.0 * 10.0).round() / 10.0;
+    // resident, and resident minus shared (the pages that are this process's own).
+    let resident = pages.get(1).copied().unwrap_or(0.0);
+    let shared = pages.get(2).copied().unwrap_or(0.0);
+    (mb(resident), mb((resident - shared).max(0.0)))
+}
+
+/// Gives free heap memory back to Linux (glibc's malloc_trim), when the app goes to the tray.
+#[cfg(target_os = "linux")]
+pub fn trim_memory() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// The first characters of a text on one line, for lists and tooltips.
 pub fn snippet(text: &str, limit: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");

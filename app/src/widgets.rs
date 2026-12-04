@@ -189,6 +189,22 @@ pub fn motion() -> bool {
     enabled
 }
 
+/// Linux: GNOME's "Animations" switch (org.gnome.desktop.interface enable-animations), read once;
+/// other desktops have no common setting, so motion stays on.
+#[cfg(target_os = "linux")]
+pub fn motion() -> bool {
+    use std::sync::OnceLock;
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
+            .unwrap_or(true)
+    })
+}
+
 /// Emil Kowalski's default enter curve, cubic-bezier(0.32, 0.72, 0, 1): quick out of the gate,
 /// long gentle settle.
 pub fn ease_enter(t: f32) -> f32 {

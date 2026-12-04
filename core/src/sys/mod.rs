@@ -54,3 +54,30 @@ pub mod shell;
 #[cfg(target_os = "macos")]
 #[path = "mac/window.rs"]
 pub mod window;
+
+// Linux: X11 (or XWayland) and the XDG desktop portals, StatusNotifierItem, Tesseract, the
+// Secret Service (docs/LINUX_PORT.md).
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+pub mod linux;
+#[cfg(target_os = "linux")]
+#[path = "linux/capture.rs"]
+pub mod capture;
+#[cfg(target_os = "linux")]
+#[path = "linux/clip.rs"]
+pub mod clip;
+#[cfg(target_os = "linux")]
+#[path = "linux/hook.rs"]
+pub mod hook;
+#[cfg(target_os = "linux")]
+#[path = "linux/install.rs"]
+pub mod install;
+#[cfg(target_os = "linux")]
+#[path = "linux/ocr.rs"]
+pub mod ocr;
+#[cfg(target_os = "linux")]
+#[path = "linux/shell.rs"]
+pub mod shell;
+#[cfg(target_os = "linux")]
+#[path = "linux/window.rs"]
+pub mod window;
