@@ -32,9 +32,9 @@ pub type LangSelect = SelectState<LangDelegate>;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("ctrl-c", CopyResult, Some("Quick")),
-        KeyBinding::new("ctrl-e", EditInApp, Some("Quick")),
-        KeyBinding::new("ctrl-r", ReplaceSource, Some("Quick")),
+        KeyBinding::new("secondary-c", CopyResult, Some("Quick")),
+        KeyBinding::new("secondary-e", EditInApp, Some("Quick")),
+        KeyBinding::new("secondary-r", ReplaceSource, Some("Quick")),
         KeyBinding::new("escape", CloseQuick, Some("Quick")),
     ]);
 }
