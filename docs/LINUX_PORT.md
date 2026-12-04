@@ -1,7 +1,69 @@
-# Linux port: assessment and plan
+# Linux port
 
-Status: plan only. **No Linux build exists**, and none was faked. Nothing was compiled for Linux in
-this session (see [How this was checked](#7-how-this-was-checked)). Written 2026-12-02 against
+## 0. Status (2026-12-04): a Linux build exists
+
+The plan below (sections 1 to 8, written 2026-12-02 when **no** Linux build existed) has been
+carried out as far as the first release: DeepL Rust builds for Linux on the platform seam of
+[`MACOS_PORT.md`](MACOS_PORT.md) section 4, in `core/src/sys/linux/`, and ships as an AppImage and
+a `.deb` for x86_64 and arm64 beside the Windows files of each release. This section says what is
+there, and, honestly, what was only compiled and what actually ran.
+
+### What was built
+
+| Area | Linux implementation | File |
+|---|---|---|
+| Session | X11, or Wayland with the app's windows on XWayland (`DEEPL_RUST_WAYLAND=1`: native Wayland) | `linux/session.rs` |
+| Windows | X11 calls on GPUI's window id: place, size, hide (unmap), show and focus (EWMH), work area (RandR + `_NET_WORKAREA`), Xft.dpi; GPUI maps every new window, so the app unmaps the hidden ones itself | `linux/window.rs`, `app/src/main.rs` |
+| Tray | StatusNotifierItem through `ksni` (D-Bus, no GTK), menu as on Windows; waits for a watcher where none runs (stock GNOME) | `linux/hook.rs` (`tray`) |
+| Ctrl+C+C | XInput2 raw keys on the root window into the shared `keys::Detector`, keys matched by physical position (evdev codes), XTest keys ignored | `linux/hook.rs`, `linux/keymap.rs` |
+| Shortcuts | X11: key grabs on the root (with Caps/Num Lock variants). Wayland: GlobalShortcuts portal (host app registered with the portal's registry first), with one extra "translate the selection" shortcut since the gesture is missing. Everywhere: `deepl-rust --shortcut translate|write|replace|screen` for a desktop's own shortcut | `linux/hook.rs`, `linux/portal.rs` |
+| Selected text | DeepL's fetch steps as on Windows, with an XFixes change counter for the clipboard sequence; Ctrl+C injected through XTest only into X11 windows; the PRIMARY selection when nothing was copied (and first, for the Wayland shortcut) | `linux/hook.rs`, `linux/clip.rs` |
+| Clipboard | `arboard` (X11, Wayland data-control); `x-kde-passwordManagerHint` marks a private copy | `linux/clip.rs` |
+| Paste back | XTest Ctrl+V into X11 windows; elsewhere the translation stays on the clipboard | `linux/window.rs` |
+| Screen capture | X11: own frozen-screen overlay with a drag rectangle (as on Windows). Wayland: Screenshot portal, interactive | `linux/capture.rs` |
+| OCR | the `tesseract` program (layout mode, then block mode for a lone word, then a plain grey copy) | `linux/ocr.rs` |
+| Sealed store | ChaCha20-Poly1305 with a key in the Secret Service (`oo7`), else a 0600 key file; files in `$XDG_DATA_HOME/deepl-rust` | `linux/seal.rs`, `store.rs` |
+| Shell | XDG autostart file, `xdg-open`, FileManager1 `ShowItems`, file dialogs through the FileChooser portal, else zenity or kdialog | `linux/shell.rs` |
+| One instance | `flock` on a lock file and a Unix socket in `$XDG_RUNTIME_DIR` (show, quit, files, shortcut commands) | `linux/instance.rs` |
+| Install | none: the `.deb` or the AppImage is the install; the updater only says "Version X available" | `linux/install.rs` |
+| HTTP | the shared `net/http_reqwest.rs` on rustls (system roots and webpki roots) | `core/Cargo.toml` |
+| Wording | `core/locales/linux/*.json` over the shared texts, 16 languages (tray, proxy, keyring, Tesseract, autostart) | `core/src/i18n.rs` |
+| Packaging | `.desktop` (`io.github.piwqust.DeepLRust`), AppStream metainfo, hicolor icons; AppImage via appimagetool, `.deb` via dpkg-deb with dpkg-shlibdeps dependencies | `packaging/linux/` |
+
+### What ran, and where
+
+| Check | Where | Result |
+|---|---|---|
+| `cargo clippy -D warnings` (core and app), `cargo test` (core and app) | Ubuntu 22.04 CI (`linux` job) and AlmaLinux 9 (WSL) | passes |
+| Xvfb tests: Ctrl+C+C through XInput2 raw keys, Ctrl+Alt+W through the root key grab, window place/size/hide/show and work area, clipboard write/read and the XFixes change counter | Xvfb on CI and WSL (`core/src/sys/linux/xvfb_test.rs`); the keys are typed with XTest, which the test build accepts | passes |
+| Tesseract OCR on a rendered word ("HELLO", and "HI", which layout mode alone misses) | CI and WSL with `tesseract-ocr-eng` | passes |
+| Sealed store round trip, key file mode 0600, tampering detected | CI and WSL | passes |
+| The release binary starts on Xvfb with a private D-Bus session, makes its windows, hands a second start over to the first, and quits on `--quit` | CI (`packaging/linux/smoke.sh`, x86_64 and arm64 release jobs) and WSL | passes |
+| The settings window renders (lavapipe software Vulkan on Xvfb) | WSL; screenshot: [`screenshots/linux-settings-xvfb.png`](screenshots/linux-settings-xvfb.png) | renders, mini window hidden |
+| AppImage and `.deb` are built; `dpkg-deb --info` reads the package | CI | builds |
+
+### Compiled only, not run anywhere yet
+
+These need a real desktop session (a panel, a portal backend, a keyring, a window manager), which
+neither CI nor WSL has:
+
+* the tray icon and its menu (needs a StatusNotifierWatcher: KDE, Xfce, GNOME with AppIndicator);
+* the GlobalShortcuts, Screenshot and FileChooser portals (GNOME, KDE);
+* the Secret Service key (GNOME Keyring, KWallet): only the file fallback ran;
+* focus and stacking under a real window manager (EWMH `_NET_ACTIVE_WINDOW`, `_NET_WM_STATE`), the
+  mini window at the pointer, click-outside closing;
+* paste back and the injected Ctrl+C into another program (XTest into a focused X11 window);
+* the X11 capture overlay (needs a pointer drag), the private-clipboard flag from KeePassXC;
+* sign-in and translation against DeepL (needs an account; the HTTP client is the macOS one);
+* the AppImage and the `.deb` installed on a desktop distribution, and the autostart entry;
+* native Wayland windows (`DEEPL_RUST_WAYLAND=1`);
+* aarch64 beyond its CI smoke run.
+
+The next step is the QA matrix of section 3, row 20: GNOME Wayland, KDE Wayland, one X11 desktop.
+
+## The plan, as assessed on 2026-12-02
+
+Kept as written then, before any Linux build: nothing had been compiled for Linux (see [How this was checked](#7-how-this-was-checked)). Written 2026-12-02 against
 `main` at `87f40da` (v0.6.0), as a companion to [`MACOS_PORT.md`](MACOS_PORT.md); the platform seam
 (`cfg` modules with the existing function names, neutral types, Windows files untouched) is
 described in section 4 of that file and is not repeated here.
