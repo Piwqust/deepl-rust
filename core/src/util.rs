@@ -2,8 +2,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 pub fn wide(text: &str) -> Vec<u16> {
@@ -29,8 +32,19 @@ pub fn now() -> u64 {
 }
 
 /// Milliseconds since Windows started; monotonic.
+#[cfg(windows)]
 pub fn tick() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// Milliseconds on a monotonic clock. Only differences matter; the count starts high so that a
+/// time noted as 0 ("never") is always long ago.
+#[cfg(not(windows))]
+pub fn tick() -> u64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1_000_000
 }
 
 pub fn random_hex(bytes: usize) -> String {
@@ -40,6 +54,7 @@ pub fn random_hex(bytes: usize) -> String {
 }
 
 /// (working set, private bytes) of this process, in megabytes.
+#[cfg(windows)]
 pub fn memory_mb() -> (f64, f64) {
     unsafe {
         let mut counters: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
@@ -50,14 +65,29 @@ pub fn memory_mb() -> (f64, f64) {
     }
 }
 
+/// (resident memory, physical footprint) of this process, in megabytes: what Activity Monitor
+/// shows as "Real Memory" and "Memory".
+#[cfg(target_os = "macos")]
+pub fn memory_mb() -> (f64, f64) {
+    crate::sys::mac::memory_mb()
+}
+
 /// Gives memory that the app is not using right now back to Windows: compacts the heap and empties
 /// the working set. Pages come back from the standby list on demand, so nothing is lost; the app
 /// calls it when it goes to the tray, not between Ctrl+C+C and the mini window.
+#[cfg(windows)]
 pub fn trim_memory() {
     unsafe {
         windows_sys::Win32::System::Memory::HeapCompact(windows_sys::Win32::System::Memory::GetProcessHeap(), 0);
         windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet(GetCurrentProcess());
     }
+}
+
+/// Hands free memory back to macOS (the malloc zones' pressure relief), when the app goes to the
+/// menu bar.
+#[cfg(target_os = "macos")]
+pub fn trim_memory() {
+    crate::sys::mac::trim_memory();
 }
 
 /// The first characters of a text on one line, for lists and tooltips.

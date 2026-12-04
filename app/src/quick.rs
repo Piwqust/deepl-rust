@@ -19,7 +19,7 @@ use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::{diff, i18n, lang};
 use deepl_rust_core::sys::hook::{self, Gesture, Trigger};
 use deepl_rust_core::sys::window as win;
-use windows_sys::Win32::Foundation::HWND;
+use crate::platform::HWND;
 
 use crate::hub::{self, hub, hub_mut, Lang, ListKind, Owner, STYLE_KEYS, TONE_KEYS};
 use crate::theme::pal;
@@ -317,7 +317,7 @@ impl QuickView {
 
     /// The size (logical pixels) that shows the current text whole, as far as the screen allows:
     /// a word or two gets a small window, a page of text a large one that scrolls.
-    fn fit_size(&self, area: windows_sys::Win32::Foundation::RECT, scale: f32, window: &mut Window) -> (f32, f32) {
+    fn fit_size(&self, area: crate::platform::RECT, scale: f32, window: &mut Window) -> (f32, f32) {
         let area_w = (area.right - area.left) as f32 / scale;
         let area_h = (area.bottom - area.top) as f32 / scale;
         let max_w = (area_w * 0.6).clamp(MIN_W, MAX_W);
@@ -573,6 +573,7 @@ impl QuickView {
 
     // ------------------------------------------------------------ self-test
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn test_show(&mut self, page: usize, source: &str, result: Option<&str>, style_open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
         self.source = source.to_string();
@@ -602,7 +603,7 @@ impl QuickView {
             // Off screen, in place: the self-test photographs the fitted size.
             let rect = win::bounds(self.hwnd());
             let scale = win::dpi(self.hwnd()) as f32 / 96.0;
-            let area = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: (1920.0 * scale) as i32, bottom: (1040.0 * scale) as i32 };
+            let area = crate::platform::RECT { left: 0, top: 0, right: (1920.0 * scale) as i32, bottom: (1040.0 * scale) as i32 };
             let (w, h) = self.fit_size(area, scale, window);
             let hwnd = self.hwnd;
             hub::later(cx, move || win::set_bounds(hwnd as HWND, rect.left, rect.top, (w * scale) as i32, (h * scale) as i32));
