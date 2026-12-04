@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.piwqust.DeepLRust</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>DeepL Rust</name>
+  <summary>Unofficial lightweight DeepL desktop client</summary>
+  <description>
+    <p>
+      DeepL Rust translates and rewrites text with your DeepL account through DeepL's official MCP
+      server. Select text and press Ctrl+C+C (X11) or a desktop shortcut (Wayland), translate the
+      clipboard or a screenshot, translate documents, and keep a history.
+    </p>
+    <p>Not affiliated with DeepL SE.</p>
+  </description>
+  <launchable type="desktop-id">io.github.piwqust.DeepLRust.desktop</launchable>
+  <url type="homepage">https://github.com/Piwqust/deepl-rust</url>
+  <url type="bugtracker">https://github.com/Piwqust/deepl-rust/issues</url>
+  <developer id="io.github.piwqust">
+    <name>Piwqust</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+</component>

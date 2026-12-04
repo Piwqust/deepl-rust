@@ -65,3 +65,43 @@ jobs:
           files: |
             *.dmg
             *.dmg.sha256
+
+  # Linux: an AppImage and a .deb per architecture on the same release, after the Windows job has
+  # made it (the Windows updater keeps finding deepl-rust.exe and its .sha256 there). Built on
+  # Ubuntu 22.04 so the binaries run on its glibc (2.35) and newer.
+  linux:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev libx11-xcb-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev \
+            xvfb dbus dbus-x11 mesa-vulkan-drivers libgl1-mesa-dri libegl1 dpkg-dev imagemagick file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      - name: Build
+        run: cargo build --release -p deepl-rust
+      - name: Start and quit (on Xvfb)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" packaging/linux/smoke.sh target/release/deepl-rust
+      - name: Package
+        run: |
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
+          chmod +x appimagetool
+          APPIMAGETOOL=$PWD/appimagetool packaging/linux/package.sh target/release/deepl-rust "${GITHUB_REF_NAME#v}" ${{ matrix.arch }} dist
+          ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

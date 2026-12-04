@@ -191,7 +191,7 @@ pub fn discover(http: &Http, mcp_url: &str) -> Result<Server, Failure> {
             return if required { Err(Failure::Other(crate::i18n::fmt1("err.oauth_missing_key", key))) } else { Ok(String::new()) };
         };
         let parsed = Url::parse(address).map_err(Failure::Other)?;
-        if !parsed.secure && !(base.is_loopback() && parsed.is_loopback()) {
+        if !(parsed.secure || (base.is_loopback() && parsed.is_loopback())) {
             return Err(Failure::Other(crate::i18n::fmt1("err.oauth_no_https", key)));
         }
         Ok(address.to_string())

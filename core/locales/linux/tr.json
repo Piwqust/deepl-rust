@@ -1,0 +1,15 @@
+{
+  "toast.proxy_system": "Ortam değişkenlerindeki proxy kullanılıyor",
+  "set.autostart": "Oturum açıldığında başlat",
+  "set.autostart_desc": "Arka planda, masaüstü gösteriyorsa sistem tepsisinde başlar.",
+  "set.close_desc": "Arka planda DeepL Rust kısayollarını etkin tutar ve masaüstü gösteriyorsa sistem tepsisinde kalır.",
+  "adv.proxy_system": "Şu anda ortam değişkenlerindeki proxy kullanılıyor (https_proxy, all_proxy).",
+  "ocr.default_desc": "Tesseract'ta varsa İngilizce ve sistem diliniz kullanılır. En fazla 3 dil seçebilirsiniz; daha fazlasını dağıtımınızın tesseract-ocr dil paketleriyle ekleyin.",
+  "look.theme_system": "Sisteme uy",
+  "look.renderer_sw": "Yazılım (yalnızca Windows)",
+  "acc.note": "DeepL Rust, DeepL'in resmî MCP sunucusu üzerinden bağlanır ve oturumunuzu masaüstünüzün anahtarlığında (Secret Service) tutulan bir anahtarla şifreler. Parolanız asla görülmez.",
+  "err.no_text_in_picture": "Bu görselde metin bulunamadı: dekoratif yazı tipleri ve süslü harfler desteklenmez.",
+  "err.dpapi": "Veriler şifrelenemedi: anahtarlık yok ve özel anahtar dosyası yok",
+  "err.ocr_tesseract": "Metin tanıma için Tesseract gerekir: tesseract-ocr paketini (başka diller için tesseract-ocr-<dil>) kurun.",
+  "sc.translate_selection": "Seçili metni çevir"
+}

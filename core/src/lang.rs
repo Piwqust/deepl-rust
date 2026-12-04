@@ -100,6 +100,12 @@ fn windows_name(code: &str) -> Option<String> {
     crate::sys::mac::language_name(code)
 }
 
+/// Linux has no per-language display names to ask; the table above and the code serve.
+#[cfg(target_os = "linux")]
+fn windows_name(_code: &str) -> Option<String> {
+    None
+}
+
 pub fn base(code: &str) -> String {
     code.split('-').next().unwrap_or(code).to_ascii_uppercase()
 }
@@ -233,6 +239,8 @@ mod tests {
         assert_eq!(name("EN"), "English");
         assert_eq!(name("XX"), "XX");
         // Beyond the table Windows names the language (e.g. Hindi in Windows' locale).
+        // Linux has no system table of language names; the app's own table covers DeepL's main ones.
+        #[cfg(not(target_os = "linux"))]
         assert_ne!(name("HI"), "HI");
         let sources = sources();
         assert!(sources.iter().any(|(c, n)| c == "PT" && n == "Portuguese"));

@@ -84,3 +84,18 @@ security-framework = "3"
 global-hotkey = "0.7"
 chacha20poly1305 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "http2", "macos-system-configuration"] }
+
+# Linux: X11 through x11rb (pure Rust), the XDG portals and the Secret Service through ashpd and oo7
+# (the versions GPUI's Linux backend already uses), the tray as a StatusNotifierItem, the
+# clipboard through arboard, HTTP through reqwest on rustls (docs/LINUX_PORT.md).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xinput", "xfixes", "xtest", "randr", "resource_manager"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "screenshot", "file_chooser", "settings"] }
+oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+async-io = "2"
+futures-lite = "2"
+png = "0.18"
+chacha20poly1305 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots", "rustls-tls-webpki-roots", "http2"] }
