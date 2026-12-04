@@ -289,8 +289,9 @@ pub fn restart(cx: &mut gpui_kit::App) {
     let pid = std::process::id().to_string();
     let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
     let started = match bundle {
-        Some(app) => Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", "--wait-pid", &pid]).spawn(),
-        None => Command::new(&exe).args(["--wait-pid", &pid]).spawn(),
+        Some(app) => Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", "--wait-pid", &pid, "--installed"]).spawn(),
+        // `--installed`: a plain hand-over, so the new copy does not announce an update.
+        None => Command::new(&exe).args(["--wait-pid", &pid, "--installed"]).spawn(),
     };
     match started {
         Ok(_) => crate::hub::quit(cx),

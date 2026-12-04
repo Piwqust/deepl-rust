@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>DeepL Rust</string>
+	<key>CFBundleName</key>
+	<string>DeepL Rust</string>
+	<key>CFBundleExecutable</key>
+	<string>deepl-rust</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.piwqust.deepl-rust</string>
+	<key>CFBundleIconFile</key>
+	<string>deepl-rust</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<!-- A menu-bar app: no Dock icon until the main window opens (the app switches itself). -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License. Not affiliated with DeepL SE.</string>
+	<!-- Translated documents are saved next to the originals. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>DeepL Rust saves translated documents next to the originals you choose.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>DeepL Rust saves translated documents next to the originals you choose.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>DeepL Rust saves translated documents next to the originals you choose.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>DeepL Rust saves translated documents next to the originals you choose.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>DeepL Rust saves translated documents next to the originals you choose.</string>
+	<!-- Finder's "Open With DeepL Rust" for the files DeepL translates. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Document to translate</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>docx</string>
+				<string>doc</string>
+				<string>pptx</string>
+				<string>ppt</string>
+				<string>xlsx</string>
+				<string>xls</string>
+				<string>xlsm</string>
+				<string>pdf</string>
+				<string>htm</string>
+				<string>html</string>
+				<string>txt</string>
+				<string>xlf</string>
+				<string>xliff</string>
+				<string>srt</string>
+				<string>vtt</string>
+				<string>md</string>
+				<string>markdown</string>
+				<string>rtf</string>
+				<string>odt</string>
+				<string>idml</string>
+				<string>png</string>
+				<string>jpg</string>
+				<string>jpeg</string>
+				<string>bmp</string>
+				<string>gif</string>
+				<string>tif</string>
+				<string>tiff</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
