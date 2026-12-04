@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 (2026-12-04)
+
+- **Linux:** DeepL Rust now runs on Linux (x86_64 and arm64). Each release carries
+  `DeepL-Rust-<version>-linux-<arch>.AppImage` and `deepl-rust_<version>_<arch>.deb` beside the
+  Windows files. On X11 everything works as on Windows, Ctrl+C+C included (XInput2). On Wayland
+  the windows run through XWayland and the shortcuts go through the desktop's GlobalShortcuts
+  portal, with an extra *Translate the selection* shortcut (Ctrl+Alt+C) in place of the gesture;
+  `deepl-rust --shortcut translate|write|replace|screen` serves desktops without that portal.
+  Tray as a StatusNotifierItem (GNOME needs the AppIndicator extension), OCR through Tesseract,
+  the sign-in sealed with a key in the desktop's keyring (Secret Service), XDG autostart, screen
+  capture through an X11 overlay or the Screenshot portal. Updates are announced on the About
+  page; the AppImage or `.deb` is replaced by hand. See the README's Linux section and
+  `docs/LINUX_PORT.md` for what was tested where.
+- **macOS:** the release also carries the macOS build from the platform seam: a universal2
+  `DeepL Rust.app` in a `.dmg` (see the README's macOS section).
+
 ## 0.9.0 (2026-12-04)
 
 ### Windows

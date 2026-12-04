@@ -788,7 +788,8 @@ pub fn restart_for_update(cx: &mut App) {
 }
 
 /// "Install" on the About page of a portable copy: copies it into the install folder, registers
-/// it and restarts from there with the main window open.
+/// it and restarts from there with the main window open. Not offered on Linux.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn install_now(cx: &mut App) {
     let Ok(exe) = std::env::current_exe() else { return };
     match install::install_from(&exe) {
