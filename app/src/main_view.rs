@@ -24,7 +24,7 @@ use deepl_rust_core::settings::{Hotkey, Settings, DEFAULT_REPLACE_HOTKEY, DEFAUL
 use deepl_rust_core::sys::{hook, install, ocr, shell, window as win};
 use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
-use crate::platform::HWND;
+use crate::platform::{self, Pick, HWND};
 
 use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, UpdateState, CHAR_LIMIT, STYLE_KEYS, TONE_KEYS};
 use crate::quick::{lang_select, refresh_select, LangDelegate, LangSelect};
@@ -922,10 +922,8 @@ impl MainView {
     }
 
     fn pick_file(&mut self, image: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = if image { shell::pick_image(self.hwnd()) } else { shell::pick_document(self.hwnd()) };
-        if let Some(path) = picked {
-            self.files_given(vec![path], window, cx);
-        }
+        let kind = if image { Pick::Image } else { Pick::Document };
+        platform::pick_in(kind, self.hwnd, self, window, cx, |this, path, window, cx| this.files_given(vec![path], window, cx));
     }
 
     fn translate_file(&mut self, path: PathBuf, image: bool, cx: &mut Context<Self>) {
@@ -943,12 +941,19 @@ impl MainView {
         let suggested = if as_text { worker::output_path(&path.with_extension("txt"), &target, None) } else { worker::output_path(&path, &target, None) };
         let save = match settings.download.as_str() {
             "folder" if !settings.download_folder.is_empty() => Save::Folder(PathBuf::from(&settings.download_folder)),
-            "ask" => match shell::pick_save(self.hwnd(), &suggested) {
-                Some(file) => Save::Exact(file),
-                None => return,
-            },
+            "ask" => {
+                platform::pick(Pick::Save(suggested), self.hwnd, self, cx, move |this, file, cx| {
+                    this.start_file(path, image, target, Save::Exact(file), cx)
+                });
+                return;
+            }
             _ => Save::Beside,
         };
+        self.start_file(path, image, target, save, cx);
+    }
+
+    fn start_file(&mut self, path: PathBuf, image: bool, target: String, save: Save, cx: &mut Context<Self>) {
+        let settings = hub(cx).settings.clone();
         let id = hub_mut(cx).next_id();
         self.files.insert(0, FileJob { id, path: path.clone(), target: target.clone(), state: DocState::Uploading, image, text: None, added: std::time::Instant::now() });
         hub::send(Job::Document { id, path, target, formality: settings.formality, save }, cx);
@@ -1008,12 +1013,20 @@ impl MainView {
         let settings = hub(cx).settings.clone();
         let save = match settings.download.as_str() {
             "folder" if !settings.download_folder.is_empty() => Save::Folder(PathBuf::from(&settings.download_folder)),
-            "ask" => match shell::pick_save(self.hwnd(), &worker::output_path(&path, &target, None)) {
-                Some(file) => Save::Exact(file),
-                None => return,
-            },
+            "ask" => {
+                let suggested = worker::output_path(&path, &target, None);
+                platform::pick(Pick::Save(suggested), self.hwnd, self, cx, move |this, file, cx| {
+                    this.send_file_to_deepl(id, path, target, Save::Exact(file), cx)
+                });
+                return;
+            }
             _ => Save::Beside,
         };
+        self.send_file_to_deepl(id, path, target, save, cx);
+    }
+
+    fn send_file_to_deepl(&mut self, id: u64, path: PathBuf, target: String, save: Save, cx: &mut Context<Self>) {
+        let settings = hub(cx).settings.clone();
         if let Some(job) = self.files.iter_mut().find(|f| f.id == id) {
             job.state = DocState::Uploading;
         }
@@ -2459,14 +2472,15 @@ impl MainView {
             let saved = h.history.entries().iter().filter(|e| e.starred).collect::<Vec<_>>();
             history::to_csv(&saved)
         };
-        let Some(target) = shell::pick_save(self.hwnd(), &PathBuf::from(i18n::tr("history.saved_csv"))) else { return };
-        match std::fs::write(&target, csv) {
-            Ok(()) => {
-                self.toast(&i18n::tr("toast.saved_exported"), cx);
-                shell::show_in_folder(&target);
+        platform::pick(Pick::Save(PathBuf::from(i18n::tr("history.saved_csv"))), self.hwnd, self, cx, move |this, target, cx| {
+            match std::fs::write(&target, csv) {
+                Ok(()) => {
+                    this.toast(&i18n::tr("toast.saved_exported"), cx);
+                    shell::show_in_folder(&target);
+                }
+                Err(e) => this.toast(&i18n::fmt1("toast.file_write_err", &e.to_string()), cx),
             }
-            Err(e) => self.toast(&i18n::fmt1("toast.file_write_err", &e.to_string()), cx),
-        }
+        });
     }
 
     fn save_proxy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2502,14 +2516,15 @@ impl MainView {
             self.toast(&i18n::tr("toast.log_empty"), cx);
             return;
         }
-        let Some(target) = shell::pick_save(self.hwnd(), &PathBuf::from("deepl-rust-log.txt")) else { return };
-        match std::fs::copy(&log, &target) {
-            Ok(_) => {
-                self.toast(&i18n::tr("toast.log_exported"), cx);
-                shell::show_in_folder(&target);
+        platform::pick(Pick::Save(PathBuf::from("deepl-rust-log.txt")), self.hwnd, self, cx, move |this, target, cx| {
+            match std::fs::copy(&log, &target) {
+                Ok(_) => {
+                    this.toast(&i18n::tr("toast.log_exported"), cx);
+                    shell::show_in_folder(&target);
+                }
+                Err(_) => this.toast(&i18n::tr("toast.log_export_err"), cx),
             }
-            Err(_) => self.toast(&i18n::tr("toast.log_export_err"), cx),
-        }
+        });
     }
 
     fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2715,10 +2730,13 @@ impl MainView {
                             .selected_index(Some(download))
                             .on_click(cx.listener(|this, index: &usize, _, cx| {
                                 if *index == 2 && hub(cx).settings.download_folder.is_empty() {
-                                    match shell::pick_folder(this.hwnd()) {
-                                        Some(folder) => hub_mut(cx).settings.download_folder = folder.display().to_string(),
-                                        None => return,
-                                    }
+                                    platform::pick(Pick::Folder, this.hwnd, this, cx, |this, folder, cx| {
+                                        let s = &mut hub_mut(cx).settings;
+                                        s.download_folder = folder.display().to_string();
+                                        s.download = "folder".into();
+                                        this.changed(cx);
+                                    });
+                                    return;
                                 }
                                 hub_mut(cx).settings.download = ["same", "ask", "folder"][(*index).min(2)].into();
                                 this.changed(cx);
@@ -2730,10 +2748,10 @@ impl MainView {
                     ))
                     .when(download == 2, |this| {
                         this.child(h_flex().pb(px(14.)).child(button("dl-pick", i18n::tr("fset.pick_folder")).icon(ico("folder")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            if let Some(folder) = shell::pick_folder(this.hwnd()) {
+                            platform::pick(Pick::Folder, this.hwnd, this, cx, |this, folder, cx| {
                                 hub_mut(cx).settings.download_folder = folder.display().to_string();
                                 this.changed(cx);
-                            }
+                            });
                         }))))
                     })
                     .into_any_element(),
