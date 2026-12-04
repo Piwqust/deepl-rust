@@ -21,7 +21,10 @@ use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::diff;
 use deepl_rust_core::{history, i18n, lang, update};
 use deepl_rust_core::settings::{Hotkey, Settings, DEFAULT_REPLACE_HOTKEY, DEFAULT_SCREEN_HOTKEY, DEFAULT_WRITE_HOTKEY};
-use deepl_rust_core::sys::{hook, install, ocr, shell, window as win};
+// Linux shows neither the Explorer menu switch nor the Install row.
+#[cfg(not(target_os = "linux"))]
+use deepl_rust_core::sys::install;
+use deepl_rust_core::sys::{hook, ocr, shell, window as win};
 use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
 use crate::platform::{self, Pick, HWND};
@@ -2906,8 +2909,11 @@ impl MainView {
         let checking = matches!(state, UpdateState::Checking | UpdateState::Downloading(_));
         let ready = matches!(state, UpdateState::Ready(_));
         let auto_update = hub(cx).settings.auto_update;
+        #[cfg(not(target_os = "linux"))]
         let exe = std::env::current_exe().unwrap_or_default();
+        #[cfg(not(target_os = "linux"))]
         let installed = install::is_installed_copy(&exe);
+        #[cfg(not(target_os = "linux"))]
         let install_line = if installed {
             i18n::fmt1("about.installed", &install::install_dir().display().to_string())
         } else {
@@ -2965,6 +2971,8 @@ impl MainView {
                     )
                     .into_any_element(),
                     setting_row(&i18n::tr("set.auto_update"), &i18n::tr("set.auto_update_desc"), self.switch("auto-update", auto_update, cx, |s, v| s.auto_update = v), p).into_any_element(),
+                    // Linux installs through the .deb, or the AppImage stays where the owner put it.
+                    #[cfg(not(target_os = "linux"))]
                     setting_row(
                         &i18n::tr("about.install"),
                         &install_line,

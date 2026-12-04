@@ -51,8 +51,13 @@ mkdir -p "$work/shlibs/debian"
 printf 'Source: deepl-rust\n\nPackage: deepl-rust\nArchitecture: any\n' > "$work/shlibs/debian/control"
 linked=$(cd "$work/shlibs" && dpkg-shlibdeps -O -e "$deb_root/usr/bin/deepl-rust" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
 # GPUI opens these at run time (dlopen), so dpkg-shlibdeps cannot see them.
-loaded="libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libvulkan1, libegl1, libfontconfig1, libfreetype6, libxcb1"
-depends="${linked:+$linked, }$loaded"
+depends=$linked
+for lib in libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 libvulkan1 libegl1 libfontconfig1 libfreetype6 libxcb1; do
+  case ", $linked," in
+    *", $lib "*|*", $lib,"*) ;;
+    *) depends="${depends:+$depends, }$lib" ;;
+  esac
+done
 size=$(du -ks "$deb_root/usr" | cut -f1)
 mkdir -p "$deb_root/DEBIAN"
 cat > "$deb_root/DEBIAN/control" <<EOF

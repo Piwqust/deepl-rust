@@ -47,3 +47,6 @@ pub fn explorer_menu_enabled() -> bool {
 pub fn set_explorer_menu(_on: bool, _label: &str) {}
 
 pub fn relabel_explorer_menu(_label: &str) {}
+
+/// The Windows jump list and menu labels follow the interface language; nothing to relabel here.
+pub fn relabel(_label: &str) {}
