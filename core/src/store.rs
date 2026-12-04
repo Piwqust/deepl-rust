@@ -41,27 +41,6 @@ impl Store {
         home.join("Library").join("Application Support").join("DeepLRust")
     }
 
-    /// The app used to be called Tolmach and kept its files in %LOCALAPPDATA%\Tolmach. On the
-    /// first start under the new name the sign-in, history and settings move over, so nobody has
-    /// to sign in again. DPAPI ties the files to the Windows user, not to the folder.
-    #[cfg(windows)]
-    pub fn adopt_old_files(dir: &std::path::Path) {
-        let old = local_app_data().join("Tolmach");
-        if dir.exists() || !old.is_dir() {
-            return;
-        }
-        if fs::create_dir_all(dir).is_err() {
-            return;
-        }
-        for name in ["client.json", "session.bin", "history.bin", "settings.json"] {
-            let _ = fs::copy(old.join(name), dir.join(name));
-        }
-    }
-
-    /// Nothing to adopt on macOS: no earlier version ran there.
-    #[cfg(not(windows))]
-    pub fn adopt_old_files(_dir: &std::path::Path) {}
-
     pub fn dir(&self) -> &PathBuf {
         &self.dir
     }
@@ -125,37 +104,6 @@ impl Store {
         if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(file, "{stamp} {line}");
         }
-    }
-
-    /// Takes over the sign-in of the earlier CopyCopy (same Windows user, same DPAPI key, same
-    /// redirect ports), so the owner does not have to sign in again. The old files stay in place.
-    #[cfg(windows)]
-    pub fn import_copycopy(&self) -> bool {
-        if self.exists("session.bin") {
-            return false;
-        }
-        let old = local_app_data().join("CopyCopyRust");
-        let (client, session) = (old.join("client.json"), old.join("session.bin"));
-        if !client.exists() || !session.exists() {
-            return false;
-        }
-        let copied = fs::create_dir_all(&self.dir).is_ok()
-            && fs::copy(&client, self.path("client.json")).is_ok()
-            && fs::copy(&session, self.path("session.bin")).is_ok();
-        if copied && self.read_secret_json("session.bin").is_some() {
-            self.log("sign-in imported from CopyCopy");
-            true
-        } else {
-            self.remove("client.json");
-            self.remove("session.bin");
-            false
-        }
-    }
-
-    /// CopyCopy never ran on macOS.
-    #[cfg(not(windows))]
-    pub fn import_copycopy(&self) -> bool {
-        false
     }
 }
 

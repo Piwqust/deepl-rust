@@ -290,6 +290,7 @@ impl QuickView {
         if hub(cx).offscreen || !self.is_shown() {
             return;
         }
+        crate::hub::efficiency_soon(cx);
         if !hub(cx).settings.popup_fit {
             // DeepL keeps the size the owner gave the window.
             let rect = win::bounds(self.hwnd());
@@ -950,7 +951,7 @@ impl Render for QuickView {
             }))
             .relative()
             .size_full()
-            .bg(p.window)
+            .bg(p.solid_window)
             .text_color(p.text)
             .border_1()
             .border_color(p.line)

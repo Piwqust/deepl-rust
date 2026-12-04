@@ -112,3 +112,6 @@ mod tests {
         assert!(bundle_of(Path::new("/usr/local/bin/deepl-rust")).is_none());
     }
 }
+
+/// After the interface language changed. Finder's "Open With" and the Dock menu need no relabel.
+pub fn relabel(_label: &str) {}

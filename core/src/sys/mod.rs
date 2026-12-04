@@ -17,11 +17,19 @@ pub mod hook;
 #[cfg(windows)]
 pub mod install;
 #[cfg(windows)]
+pub mod look;
+#[cfg(windows)]
 pub mod ocr;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]
 pub mod window;
+
+// The look and power helpers (accent, Mica, dark menus, EcoQoS) are Windows features; other
+// systems get neutral answers.
+#[cfg(not(windows))]
+#[path = "look_stub.rs"]
+pub mod look;
 
 // Shared by the systems other than Windows: stand-ins for the Win32 types that appear in the
 // public signatures, the types of the system thread's events, and the selected-text fetch.

@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust обновлён до {0}",
   "notify.updated_body": "Обновление прошло в фоне. Настройки и история сохранены.",
   "notify.whats_new": "Что нового",
-  "err.install": "Не удалось установить: {0}"
+  "err.install": "Не удалось установить: {0}",
+  "set.notifications": "Уведомления Windows",
+  "set.notifications_desc": "Сообщать в центре уведомлений, когда файл перевёлся в фоне или DeepL Rust обновился.",
+  "look.accent": "Цвет акцента",
+  "look.accent_desc": "Цвет кнопок, выбранной вкладки и выделения.",
+  "look.accent_deepl": "Красный DeepL Rust",
+  "look.accent_windows": "Цвет акцента Windows",
+  "look.mica": "Фон Mica",
+  "look.mica_desc": "Полупрозрачный материал Windows 11 за главным окном, окрашенный обоями. Текст сглаживается в оттенках серого.",
+  "look.mica_unsupported": "Нужна Windows 11 версии 22H2 или новее."
 }

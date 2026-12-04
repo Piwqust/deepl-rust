@@ -12,3 +12,4 @@ selftest-data*/
 .idea/
 Thumbs.db
 desktop.ini
+/target-*/

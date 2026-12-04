@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust {0} sürümüne güncellendi",
   "notify.updated_body": "Arka planda güncellendi. Ayarlarınız ve geçmişiniz korunur.",
   "notify.whats_new": "Yenilikler",
-  "err.install": "Kurulamadı: {0}"
+  "err.install": "Kurulamadı: {0}",
+  "set.notifications": "Windows bildirimleri",
+  "set.notifications_desc": "Bir dosya arka planda çevrildiğinde veya DeepL Rust güncellendiğinde bildirim merkezinde haber ver.",
+  "look.accent": "Vurgu rengi",
+  "look.accent_desc": "Düğmelerin, seçili sekmenin ve seçimlerin rengi.",
+  "look.accent_deepl": "DeepL Rust kırmızısı",
+  "look.accent_windows": "Windows vurgu rengi",
+  "look.mica": "Mica arka planı",
+  "look.mica_desc": "Ana pencerenin arkasında duvar kağıdınızla renklenen Windows 11'in yarı saydam malzemesi. Metin gri tonlamayla yumuşatılır.",
+  "look.mica_unsupported": "Windows 11 sürüm 22H2 veya üstü gerekir."
 }

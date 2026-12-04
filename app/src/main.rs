@@ -85,7 +85,12 @@ fn main() {
     };
     // File Explorer's "Translate with DeepL Rust": `--translate <file>`, once per file.
     let files: Vec<PathBuf> = args.windows(2).filter(|pair| pair[0] == "--translate").map(|pair| PathBuf::from(&pair[1])).collect();
-    if !files.is_empty() && hook::send_files(&files) {
+    // The taskbar jump list: `--action clipboard|screen|write|settings`.
+    let action = args.windows(2).find(|pair| pair[0] == "--action").and_then(|pair| hook::TrayCommand::from_action(&pair[1]).map(|_| pair[1].clone()));
+    let hand_over = || {
+        (files.is_empty() || hook::send_files(&files)) && action.as_deref().is_none_or(hook::send_action)
+    };
+    if (!files.is_empty() || action.is_some()) && hook::running() && hand_over() {
         return;
     }
     // The downloaded exe installs itself for this user and starts from there, unless it is a
@@ -103,21 +108,27 @@ fn main() {
     let background = args.iter().any(|a| a == "--background");
     choose_renderer(&Settings::load(&Store::new(Store::default_dir())));
     if !shell::single_instance() {
+        // Explorer starts one copy per selected file, all at once: the first may still be making
+        // its system window, so the others wait for it rather than drop their file.
+        if !files.is_empty() || action.is_some() {
+            for _ in 0..50 {
+                if hook::running() && hand_over() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            return;
+        }
         // Starting it again brings up the running copy.
         hook::signal_running_instance();
         return;
     }
-    let dir = Store::default_dir();
-    Store::adopt_old_files(&dir);
-    shell::adopt_old_autostart();
-    let store = Store::new(dir);
+    let store = Store::new(Store::default_dir());
     if let Ok(exe) = std::env::current_exe() {
         deepl_rust_core::update::clean_up(&exe, &hub::update_folder(&store));
     }
-    if store.import_copycopy() {
-        store.log("using the sign-in of CopyCopy");
-    }
-    run(store, Mode::Normal { background, files, updated });
+    let action = action.and_then(|name| hook::TrayCommand::from_action(&name));
+    run(store, Mode::Normal { background, files, updated, action });
 }
 
 /// `--uninstall` (Settings → Apps → Installed apps, or `--uninstall --quiet`): closes the running
@@ -184,7 +195,8 @@ fn choose_renderer(settings: &Settings) {
 
 enum Mode {
     /// `files`: to translate at once; `updated`: started by an update, which a toast reports.
-    Normal { background: bool, files: Vec<PathBuf>, updated: bool },
+    /// `action`: a jump list task to carry out once started.
+    Normal { background: bool, files: Vec<PathBuf>, updated: bool, action: Option<hook::TrayCommand> },
     #[cfg_attr(not(windows), allow(dead_code))]
     SelfTest(PathBuf),
     /// `--bench <folder>`: a start into the tray, measured; off screen like the self-test.
@@ -294,9 +306,12 @@ fn run(store: Store, mode: Mode) {
             }
             #[cfg(windows)]
             Mode::Bench(dir) => selftest::bench(dir.clone(), windows_ms, cx),
-            Mode::Normal { background, files, updated } => {
+            Mode::Normal { background, files, updated, action } => {
                 let welcomed = hub(cx).settings.welcomed;
-                if !files.is_empty() {
+                if let Some(command) = *action {
+                    let command_tx = tx.clone();
+                    let _ = command_tx.unbounded_send(Msg::Sys(hook::SysEvent::Tray(command)));
+                } else if !files.is_empty() {
                     hub::open_files(files.clone(), cx);
                 } else if !background || !signed_in {
                     // The first start, or no sign-in yet: show the window so the owner sees what to do.
@@ -331,6 +346,7 @@ fn run(store: Store, mode: Mode) {
                     cx.spawn(async move |cx: &mut AsyncApp| {
                         cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
                         util::trim_memory();
+                        cx.update(|cx| hub::update_efficiency(cx));
                     })
                     .detach();
                 }
@@ -386,6 +402,7 @@ pub fn create_main(cx: &mut App) -> Result<(), String> {
         focus: false,
         show: false,
         kind: WindowKind::Normal,
+        window_background: hub::main_backdrop(cx),
         is_resizable: true,
         window_min_size: Some(size(px(820.), px(520.))),
         app_id: Some("DeepLRust".into()),

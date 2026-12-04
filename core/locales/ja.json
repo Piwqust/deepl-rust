@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust を {0} に更新しました",
   "notify.updated_body": "バックグラウンドで更新しました。設定と履歴はそのままです。",
   "notify.whats_new": "新機能",
-  "err.install": "インストールできません：{0}"
+  "err.install": "インストールできません：{0}",
+  "set.notifications": "Windows の通知",
+  "set.notifications_desc": "ファイルの翻訳がバックグラウンドで完了したときや DeepL Rust が更新されたときに通知センターで知らせます。",
+  "look.accent": "アクセント カラー",
+  "look.accent_desc": "ボタン、選択中のタブ、選択範囲の色です。",
+  "look.accent_deepl": "DeepL Rust のレッド",
+  "look.accent_windows": "Windows のアクセント カラー",
+  "look.mica": "Mica 背景",
+  "look.mica_desc": "メイン ウィンドウの背後に Windows 11 の半透明素材を表示し、壁紙の色合いを反映します。文字はグレースケールで滑らかにします。",
+  "look.mica_unsupported": "Windows 11 バージョン 22H2 以降が必要です。"
 }

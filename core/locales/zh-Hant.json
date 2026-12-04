@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust 已更新至 {0}",
   "notify.updated_body": "已在背景更新。設定與歷程記錄均已保留。",
   "notify.whats_new": "新功能",
-  "err.install": "無法安裝：{0}"
+  "err.install": "無法安裝：{0}",
+  "set.notifications": "Windows 通知",
+  "set.notifications_desc": "檔案在背景翻譯完成或 DeepL Rust 更新後，在通知中心提醒我。",
+  "look.accent": "輔色",
+  "look.accent_desc": "按鈕、所選索引標籤和選取範圍的顏色。",
+  "look.accent_deepl": "DeepL Rust 紅",
+  "look.accent_windows": "Windows 輔色",
+  "look.mica": "Mica 背景",
+  "look.mica_desc": "在主視窗後顯示 Windows 11 的半透明材質，隨桌布著色。文字使用灰階平滑處理。",
+  "look.mica_unsupported": "需要 Windows 11 22H2 或更新版本。"
 }

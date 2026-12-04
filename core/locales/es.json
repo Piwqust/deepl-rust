@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust se actualizó a {0}",
   "notify.updated_body": "Actualizado en segundo plano. Se conservan tus ajustes e historial.",
   "notify.whats_new": "Novedades",
-  "err.install": "No se pudo instalar: {0}"
+  "err.install": "No se pudo instalar: {0}",
+  "set.notifications": "Notificaciones de Windows",
+  "set.notifications_desc": "Avisar en el centro de notificaciones cuando un archivo se traduzca en segundo plano o DeepL Rust se actualice.",
+  "look.accent": "Color de énfasis",
+  "look.accent_desc": "El color de los botones, la pestaña elegida y las selecciones.",
+  "look.accent_deepl": "Rojo de DeepL Rust",
+  "look.accent_windows": "Color de énfasis de Windows",
+  "look.mica": "Fondo Mica",
+  "look.mica_desc": "El material translúcido de Windows 11 detrás de la ventana principal, teñido por tu fondo de pantalla. El texto se suaviza en escala de grises.",
+  "look.mica_unsupported": "Requiere Windows 11 versión 22H2 o posterior."
 }

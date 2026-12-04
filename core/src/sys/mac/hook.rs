@@ -235,6 +235,11 @@ pub fn send_files(files: &[PathBuf]) -> bool {
 {list}"))
 }
 
+/// Jump list actions are a Windows taskbar feature; nothing sends them on macOS.
+pub fn send_action(_name: &str) -> bool {
+    false
+}
+
 /// Asks an already running DeepL Rust to quit, as its menu would. Returns false if none runs.
 pub fn signal_quit() -> bool {
     send_to_running("quit")
