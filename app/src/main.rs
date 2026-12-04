@@ -10,7 +10,9 @@ extern crate gpui_kit as gpui;
 mod assets;
 mod hub;
 mod main_view;
+mod platform;
 mod quick;
+#[cfg(windows)]
 mod selftest;
 mod theme;
 mod widgets;
@@ -22,6 +24,7 @@ use std::time::Instant;
 use futures::StreamExt;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
+#[cfg(windows)]
 use serde_json::json;
 
 use deepl_rust_core::account::{Account, DEEPL_MCP_URL};
@@ -39,16 +42,13 @@ pub const KIT_VERSION: &str = "0.12";
 
 fn fail(store: &Store, message: &str) {
     store.log(&format!("start failed: {message}"));
-    let text = util::wide(message);
-    let title = util::wide("DeepL Rust");
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(),
-            windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
-    }
+    platform::error_box(message);
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // The self-test and the bench photograph windows with Win32 calls: Windows only.
+    #[cfg(windows)]
     if let Some(index) = args.iter().position(|a| a == "--selftest") {
         let dir = args.get(index + 1).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("deepl-rust-selftest"));
         let data = selftest_data(&dir);
@@ -56,6 +56,7 @@ fn main() {
         run(Store::new(data), Mode::SelfTest(dir));
         return;
     }
+    #[cfg(windows)]
     if let Some(index) = args.iter().position(|a| a == "--bench") {
         let dir = args.get(index + 1).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("deepl-rust-bench"));
         let data = selftest_data(&dir);
@@ -167,6 +168,7 @@ fn uninstall(args: &[String]) {
 /// A fresh data folder for the self-test inside the folder it was given. Only a folder that an
 /// earlier self-test made (it carries a marker file) is wiped; anything else there is left alone
 /// and the test takes a new name next to it.
+#[cfg(windows)]
 fn selftest_data(dir: &std::path::Path) -> PathBuf {
     const MARK: &str = ".deepl-rust-selftest";
     let mut data = dir.join("selftest-data");
@@ -192,8 +194,10 @@ enum Mode {
     /// `files`: to translate at once; `updated`: started by an update, which a toast reports.
     /// `action`: a jump list task to carry out once started.
     Normal { background: bool, files: Vec<PathBuf>, updated: bool, action: Option<hook::TrayCommand> },
+    #[cfg_attr(not(windows), allow(dead_code))]
     SelfTest(PathBuf),
     /// `--bench <folder>`: a start into the tray, measured; off screen like the self-test.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Bench(PathBuf),
 }
 
@@ -270,6 +274,7 @@ fn run(store: Store, mode: Mode) {
             hub::send(worker::Job::Connect, cx);
         }
 
+        #[cfg_attr(not(windows), allow(unused_variables))]
         let created_at = started.elapsed().as_secs_f64() * 1000.0;
         if let Err(e) = open_windows(with_main, cx) {
             fail(&store, &deepl_rust_core::i18n::fmt1("err.windows_create", &e));
@@ -279,6 +284,9 @@ fn run(store: Store, mode: Mode) {
         let windows_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         match &mode {
+            #[cfg(not(windows))]
+            Mode::SelfTest(_) | Mode::Bench(_) => {}
+            #[cfg(windows)]
             Mode::SelfTest(dir) => {
                 let report = json!({
                     "framework": format!("GPUI Kit {KIT_VERSION}"),
@@ -290,6 +298,7 @@ fn run(store: Store, mode: Mode) {
                 });
                 selftest::run_steps(dir.clone(), report, cx);
             }
+            #[cfg(windows)]
             Mode::Bench(dir) => selftest::bench(dir.clone(), windows_ms, cx),
             Mode::Normal { background, files, updated, action } => {
                 let welcomed = hub(cx).settings.welcomed;
@@ -342,6 +351,7 @@ fn run(store: Store, mode: Mode) {
 
 /// The mini window is made at start, hidden, so that Ctrl+C+C only has to show it.
 fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let offscreen = hub(cx).offscreen;
     let Settings { popup_width, popup_height, .. } = hub(cx).settings.clone();
     let quick_options = WindowOptions {
@@ -358,10 +368,11 @@ fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
     };
     let (quick_handle, quick) = gpui_kit::open_window(quick_options, cx, |window, cx| cx.new(|cx| QuickView::new(window, cx))).map_err(|e| e.to_string())?;
     let _ = quick_handle.update(cx, |_, window, _| window.set_window_title("DeepL Rust"));
-    type Hwnd = windows_sys::Win32::Foundation::HWND;
+    type Hwnd = platform::HWND;
     let quick_hwnd = quick.read(cx).hwnd;
     hub::later(cx, move || {
         win::round_corners(quick_hwnd as Hwnd);
+        #[cfg(windows)]
         if offscreen {
             let scale = win::dpi(quick_hwnd as Hwnd) as f32 / 96.0;
             selftest::park(quick_hwnd as Hwnd, (popup_width as f32 * scale) as i32, (popup_height as f32 * scale) as i32);
@@ -377,6 +388,7 @@ fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
 
 /// The main window, hidden until `MainView::open` places and shows it.
 pub fn create_main(cx: &mut App) -> Result<(), String> {
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let offscreen = hub(cx).offscreen;
     let Settings { window_width, window_height, .. } = hub(cx).settings.clone();
     let main_options = WindowOptions {
@@ -400,9 +412,10 @@ pub fn create_main(cx: &mut App) -> Result<(), String> {
             false
         });
     });
-    type Hwnd = windows_sys::Win32::Foundation::HWND;
-    let main_hwnd = main.read(cx).hwnd_value();
+    #[cfg(windows)]
     if offscreen {
+        type Hwnd = platform::HWND;
+        let main_hwnd = main.read(cx).hwnd_value();
         hub::later(cx, move || {
             let scale = win::dpi(main_hwnd as Hwnd) as f32 / 96.0;
             selftest::park(main_hwnd as Hwnd, (1100. * scale) as i32, (680. * scale) as i32);

@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "DeepL Rust without a user interface: DeepL MCP, sign-in, Ctrl+C+C, clipboard, tray, OCR, settings and history"
+description = "DeepL Rust without a user interface: DeepL MCP, sign-in, Ctrl+C+C, clipboard, tray, OCR, settings and history (Windows and macOS)"
 
 [dependencies]
 base64 = "0.22"
@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 
-[dependencies.windows-sys]
+[target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
@@ -45,7 +45,7 @@ features = [
 
 # Windows' own text recognition (Windows.Media.Ocr) for the screen-capture translation, and the
 # Start menu shortcut with its AppUserModelID (sys/install.rs).
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
     "Foundation",
@@ -65,3 +65,22 @@ features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
 ]
+
+# Unix: the local time for the log lines.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# macOS: AppKit, Vision, the Keychain and Quartz events in place of Win32 (docs/MACOS_PORT.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-vision = "0.3"
+objc2-service-management = "0.3"
+block2 = "0.6"
+core-graphics = "0.24"
+core-foundation = "0.10"
+security-framework = "3"
+global-hotkey = "0.7"
+chacha20poly1305 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "http2", "macos-system-configuration"] }

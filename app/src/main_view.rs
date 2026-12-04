@@ -24,7 +24,7 @@ use deepl_rust_core::settings::{Hotkey, Settings, DEFAULT_REPLACE_HOTKEY, DEFAUL
 use deepl_rust_core::sys::{hook, install, ocr, shell, window as win};
 use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
-use windows_sys::Win32::Foundation::HWND;
+use crate::platform::HWND;
 
 use crate::hub::{self, hub, hub_mut, seconds, Lang, ListKind, Owner, UpdateState, CHAR_LIMIT, STYLE_KEYS, TONE_KEYS};
 use crate::quick::{lang_select, refresh_select, LangDelegate, LangSelect};
@@ -366,6 +366,7 @@ impl MainView {
         self.hwnd != 0 && win::is_visible(self.hwnd())
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn hwnd_value(&self) -> isize {
         self.hwnd
     }
@@ -1120,6 +1121,7 @@ impl MainView {
 
     // ------------------------------------------------------------ self-test
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn test_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = "The meeting was moved to Monday morning. Please send me the report before Friday.";
         self.source.update(cx, |s, cx| s.set_value(source, window, cx));
@@ -1140,6 +1142,7 @@ impl MainView {
         cx.notify();
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn test_page(&mut self, page: usize, section: usize, cx: &mut Context<Self>) {
         self.page = page;
         self.section = section;
@@ -1148,6 +1151,7 @@ impl MainView {
     }
 
     /// The page and the settings section in view, for the self-test's clicks.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn test_where(&self) -> (usize, usize) {
         (self.page, self.section)
     }

@@ -75,6 +75,7 @@ pub fn name(code: &str) -> String {
 
 /// The language's name as Windows knows it in the interface language ("хинди"), for the many
 /// languages DeepL offers beyond the table above.
+#[cfg(windows)]
 fn windows_name(code: &str) -> Option<String> {
     use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SLOCALIZEDLANGUAGENAME};
     let locale = crate::util::wide(&code.to_ascii_lowercase());
@@ -91,6 +92,12 @@ fn windows_name(code: &str) -> Option<String> {
     let mut chars = name.chars();
     let first = chars.next()?;
     Some(first.to_uppercase().chain(chars).collect())
+}
+
+/// The language's name as macOS knows it in the system's language.
+#[cfg(target_os = "macos")]
+fn windows_name(code: &str) -> Option<String> {
+    crate::sys::mac::language_name(code)
 }
 
 pub fn base(code: &str) -> String {

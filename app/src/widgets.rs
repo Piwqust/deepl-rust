@@ -147,6 +147,7 @@ pub const EXIT: Duration = Duration::from_millis(140);
 
 /// Windows' own «Показывать анимацию в Windows» (Специальные возможности → Визуальные эффекты).
 /// Cached briefly so 60fps animations do not query SystemParametersInfoW on every frame.
+#[cfg(windows)]
 pub fn motion() -> bool {
     use std::cell::Cell;
     use std::time::Instant;
@@ -165,6 +166,25 @@ pub fn motion() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut on as *mut i32 as *mut _, 0);
     }
     let enabled = on != 0;
+    CACHE.with(|c| c.set(Some((now, enabled))));
+    enabled
+}
+
+/// macOS: Accessibility → Display → Reduce motion, cached the same way.
+#[cfg(target_os = "macos")]
+pub fn motion() -> bool {
+    use std::cell::Cell;
+    use std::time::Instant;
+    thread_local! {
+        static CACHE: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
+    }
+    let now = Instant::now();
+    if let Some((at, on)) = CACHE.with(|c| c.get()) {
+        if now.saturating_duration_since(at) < Duration::from_secs(2) {
+            return on;
+        }
+    }
+    let enabled = !objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
     CACHE.with(|c| c.set(Some((now, enabled))));
     enabled
 }

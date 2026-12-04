@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "DeepL Rust: an unofficial, lightweight DeepL desktop client for Windows (Ctrl+C+C, Write, files, history)"
+description = "DeepL Rust: an unofficial, lightweight DeepL desktop client for Windows and macOS (Ctrl+C+C, Write, files, history)"
 
 [[bin]]
 name = "deepl-rust"
@@ -18,7 +18,7 @@ futures = "0.3"
 raw-window-handle = "0.6"
 serde_json = "1"
 
-[dependencies.windows-sys]
+[target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
@@ -29,5 +29,14 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+# macOS: GPUI compiles its Metal shaders when the app starts instead of at build time, so the
+# build needs no Metal toolchain (Xcode 26 made it an optional download). AppKit for the
+# alert shown when the app cannot start.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui-pre-apple = { version = "0.3.15", features = ["runtime_shaders"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"

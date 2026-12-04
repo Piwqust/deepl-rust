@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, macos-port]
   pull_request:
 
 env:
@@ -27,3 +27,20 @@ jobs:
         with:
           name: deepl-rust-windows-x64
           path: target/release/deepl-rust.exe
+
+  # macOS: the same code through the sys/mac modules (docs/MACOS_PORT.md). GPUI compiles its
+  # Metal shaders at run time (feature runtime_shaders), so no Metal toolchain is needed here.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy -p deepl-rust-core -p deepl-rust --all-targets -- -D warnings
+      - name: Core tests
+        run: cargo test -p deepl-rust-core
+      - name: Build
+        run: cargo build -p deepl-rust

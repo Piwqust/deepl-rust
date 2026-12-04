@@ -1,0 +1,24 @@
+[package]
+name = "macos-seams-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Compile-only check of the macOS seams in docs/MACOS_PORT.md. Not run, not shipped."
+
+# Its own workspace: the Windows workspace of DeepL Rust must not see this crate.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-vision = "0.3"
+objc2-service-management = "0.3"
+core-graphics = "0.24"
+core-foundation = "0.10"
+security-framework = "3"
+global-hotkey = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "http2"] }

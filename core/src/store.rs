@@ -1,16 +1,23 @@
 //! Files in %LOCALAPPDATA%\DeepL Rust. The sign-in and the history are encrypted with Windows DPAPI
 //! for this Windows user. The log records events and timings only: no texts and no tokens.
+//!
+//! On macOS the folder is ~/Library/Application Support/DeepLRust and the same files are sealed
+//! with a key kept in the login Keychain (`sys::mac::keychain`).
 
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
 use serde_json::Value;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{LocalFree, SYSTEMTIME};
+#[cfg(windows)]
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 #[derive(Clone)]
@@ -23,8 +30,15 @@ impl Store {
         Store { dir }
     }
 
+    #[cfg(windows)]
     pub fn default_dir() -> PathBuf {
         local_app_data().join("DeepLRust")
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn default_dir() -> PathBuf {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        home.join("Library").join("Application Support").join("DeepLRust")
     }
 
     pub fn dir(&self) -> &PathBuf {
@@ -85,20 +99,39 @@ impl Store {
         if fs::metadata(&path).map(|m| m.len() > 300_000).unwrap_or(false) {
             let _ = fs::rename(&path, self.path("log.old.txt"));
         }
-        let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };
-        unsafe { GetLocalTime(&mut now) };
+        let stamp = local_time();
         let _ = fs::create_dir_all(&self.dir);
         if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(file, "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} {line}",
-                now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
+            let _ = writeln!(file, "{stamp} {line}");
         }
     }
 }
 
+/// "2026-12-04 13:05:09.123" in local time, for the log.
+#[cfg(windows)]
+fn local_time() -> String {
+    let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut now) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds)
+}
+
+#[cfg(unix)]
+fn local_time() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let seconds = since.as_secs() as libc::time_t;
+    let mut parts: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&seconds, &mut parts) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
+        parts.tm_hour, parts.tm_min, parts.tm_sec, since.subsec_millis())
+}
+
+#[cfg(windows)]
 fn local_app_data() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
 
+#[cfg(windows)]
 fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
@@ -114,6 +147,16 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
         let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(output.pbData as _);
         Some(result)
+    }
+}
+
+/// macOS: the files are sealed with a key from the Keychain instead of DPAPI.
+#[cfg(target_os = "macos")]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    if protect {
+        crate::sys::mac::keychain::seal(data)
+    } else {
+        crate::sys::mac::keychain::open(data)
     }
 }
 
