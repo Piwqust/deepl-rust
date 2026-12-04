@@ -22,6 +22,8 @@ jobs:
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target/release/deepl-rust.exe dist/
           Copy-Item LICENSE, NOTICE.md dist/
+          # The zip is the portable build: this marker keeps it from installing itself.
+          New-Item -ItemType File dist/portable | Out-Null
           Compress-Archive -Path dist/* -DestinationPath deepl-rust-${{ github.ref_name }}-windows-x64.zip
           (Get-FileHash target/release/deepl-rust.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii deepl-rust.exe.sha256
       - uses: softprops/action-gh-release@v2

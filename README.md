@@ -112,11 +112,18 @@ DeepL Rust defaults to **English** and embeds complete compile-time translations
 
 ## Installation
 
-1. Download **`deepl-rust.exe`** from the [**Latest Release**](https://github.com/Piwqust/deepl-rust/releases/latest) (or run `dist/deepl-rust.exe` when building locally).
+1. Download **`deepl-rust.exe`** from the [**Latest Release**](https://github.com/Piwqust/deepl-rust/releases/latest).
 2. Close the official DeepL desktop app if it is running so `Ctrl+C+C` does not trigger both apps.
-3. Launch `deepl-rust.exe` and click **Sign in** to connect your DeepL account via browser OAuth.
+3. Run `deepl-rust.exe` and click **Sign in** to connect your DeepL account via browser OAuth.
 
-> **Portable & self-contained:** Settings, encrypted OAuth tokens, and local history live exclusively in `%LOCALAPPDATA%\DeepLRust`. Delete the `.exe` and that folder to uninstall cleanly.
+On its first start the exe installs itself for your Windows user, with no administrator rights and no installer:
+
+- the program goes to `%LOCALAPPDATA%\Programs\DeepL Rust` and keeps itself up to date from GitHub releases;
+- **DeepL Rust** appears in the Start menu (pin it to Start or the taskbar like any app) and in **Settings → Apps → Installed apps**, where *Uninstall* removes it and asks whether to keep your history and sign-in;
+- File Explorer gets **Translate with DeepL Rust** on documents and pictures (on Windows 11 under *Show more options*); Settings → General turns it off;
+- a file that finishes translating while you work elsewhere shows a Windows notification with *Open* and *Show in folder*.
+
+> **Portable instead:** take `deepl-rust-vX.Y.Z-windows-x64.zip`. A file named `portable` next to the exe (the zip has one) or the `--portable` flag keeps it where it is, with no Start menu entry and no registry changes. Settings, encrypted OAuth tokens and history live in `%LOCALAPPDATA%\DeepLRust` either way. Settings → About → *Install* turns a portable copy into an installed one.
 
 ---
 

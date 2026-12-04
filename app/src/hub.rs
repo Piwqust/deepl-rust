@@ -19,7 +19,7 @@ use deepl_rust_core::{i18n, lang, update};
 use deepl_rust_core::settings::Settings;
 use deepl_rust_core::store::Store;
 use deepl_rust_core::sys::hook::{self, Gesture, SysEvent, TrayCommand, Trigger};
-use deepl_rust_core::sys::{capture, clip, ocr, window as win};
+use deepl_rust_core::sys::{capture, clip, install, ocr, shell, window as win};
 use deepl_rust_core::worker::{Event, Job, Worker};
 
 use crate::main_view::MainView;
@@ -363,6 +363,8 @@ pub fn set_ui_language(code: &str, cx: &mut App) {
         h.save_settings();
     }
     push_hook_config(cx);
+    let label = i18n::tr("shell.translate_with");
+    std::thread::spawn(move || install::relabel_explorer_menu(&label));
     cx.defer(|cx| {
         with_quick(cx, |v, window, cx| v.language_changed(window, cx));
         with_main(cx, |v, window, cx| v.language_changed(window, cx));
@@ -507,6 +509,51 @@ pub fn release_main_now(cx: &mut App) {
 
 pub fn open_main(page: usize, cx: &mut App) {
     cx.defer(move |cx| show_main(cx, move |v, window, cx| v.open(page, window, cx)));
+}
+
+/// Files to translate, from File Explorer or a second start.
+pub fn open_files(files: Vec<PathBuf>, cx: &mut App) {
+    cx.defer(move |cx| show_main(cx, move |v, window, cx| v.files_given(files, window, cx)));
+}
+
+/// A Windows notification (toast) in the notification centre. Only for news that arrives while
+/// no DeepL Rust window is in front: inside the app the in-window toast says it.
+pub fn notify(tag: &str, title: String, body: String, actions: Vec<(String, String)>, cx: &App) {
+    cx.show_system_notification(SystemNotification {
+        tag: tag.to_string().into(),
+        title: title.into(),
+        body: body.into(),
+        actions: actions.into_iter().map(|(id, label)| SystemNotificationAction { id: id.into(), label: label.into() }).collect(),
+    });
+}
+
+/// After an update restarted DeepL Rust: which version it is now, with a link to what changed.
+pub fn notify_updated(cx: &App) {
+    notify(
+        "updated",
+        i18n::fmt1("notify.updated", &update::current_version()),
+        i18n::tr("notify.updated_body"),
+        vec![("whats-new".into(), i18n::tr("notify.whats_new"))],
+        cx,
+    );
+}
+
+/// A click on a toast or one of its buttons. Action ids: `open:<path>`, `reveal:<path>`,
+/// `whats-new`; the body of a file toast shows the files page.
+pub fn notification_response(response: SystemNotificationResponse, cx: &mut App) {
+    match response.action_id.as_deref() {
+        Some(action) if action.starts_with("open:") => {
+            shell::open_path(std::path::Path::new(&action["open:".len()..]));
+        }
+        Some(action) if action.starts_with("reveal:") => {
+            shell::show_in_folder(std::path::Path::new(&action["reveal:".len()..]));
+        }
+        Some("whats-new") => {
+            shell::open_url(&update::releases_page());
+        }
+        _ if response.tag.starts_with("file") => open_main(3, cx),
+        _ => {}
+    }
 }
 
 pub fn open_settings(section: usize, cx: &mut App) {
@@ -671,6 +718,25 @@ pub fn restart_for_update(cx: &mut App) {
     }
 }
 
+/// "Install" on the About page of a portable copy: copies it into the install folder, registers
+/// it and restarts from there with the main window open.
+pub fn install_now(cx: &mut App) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    match install::install_from(&exe) {
+        Ok(installed) => {
+            let pid = std::process::id().to_string();
+            match std::process::Command::new(&installed).args(["--wait-pid", &pid, "--installed"]).spawn() {
+                Ok(_) => {
+                    hub(cx).store.log(&format!("installed into {}", installed.display()));
+                    quit(cx);
+                }
+                Err(e) => toast(&i18n::fmt1("err.install", &e.to_string()), cx),
+            }
+        }
+        Err(e) => toast(&i18n::fmt1("err.install", &e), cx),
+    }
+}
+
 pub fn quit(cx: &mut App) {
     flush_history(cx);
     with_main(cx, |v, _, cx| v.remember_size(cx));
@@ -710,6 +776,7 @@ fn on_sys(event: SysEvent, cx: &mut App) {
         SysEvent::Gesture(gesture) => with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx)),
         SysEvent::ScreenShortcut => screen_capture(cx),
         SysEvent::ClickOutside => with_quick(cx, |v, _, cx| v.clicked_outside(cx)),
+        SysEvent::OpenFiles(files) => open_files(files, cx),
         SysEvent::HotkeyTaken(label) => {
             hub(cx).store.log(&format!("shortcut {label} is taken by another program"));
             toast(&i18n::fmt1("toast.hotkey_taken", &label), cx);

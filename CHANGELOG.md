@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.0 (2026-12-04)
+
+- **Installs itself like a Windows app:** the downloaded `deepl-rust.exe` copies itself into
+  `%LOCALAPPDATA%\Programs\DeepL Rust` on first start (per user, no administrator rights), adds a
+  Start menu shortcut and an entry in Settings → Apps → Installed apps, and restarts from there.
+  *Uninstall* there closes the running copy, removes the shortcut, the Explorer menu, start with
+  Windows and the program folder, and asks whether to delete history and sign-in as well
+  (`deepl-rust.exe --uninstall [--quiet]`). The release zip carries a `portable` marker and stays
+  portable; Settings → About shows which kind is running and offers *Install* to a portable copy.
+- **One app to Windows:** the windows, the Start menu shortcut and the notifications share the
+  AppUserModelID `DeepLRust`, so a pinned taskbar icon and the running windows are one button.
+- **"Translate with DeepL Rust" in File Explorer** for every document and picture type DeepL Rust
+  translates (on Windows 11 under *Show more options*). The file goes to the running copy, which
+  opens the Files or Images page and starts at once. Settings → General turns the entry off; it
+  follows the app language.
+- **Windows notifications:** a file translation that finishes or fails while no DeepL Rust window
+  is in front shows a toast with *Open* and *Show in folder*; after an automatic update a toast
+  names the new version with a link to what changed.
+
 ## 0.7.0 (2026-12-03)
 
 - **Mini window fits its text:** after `Ctrl+C+C` the window takes the size of the text: a word or

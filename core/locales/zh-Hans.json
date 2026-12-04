@@ -483,5 +483,19 @@
   "set.auto_update_desc": "在后台从 GitHub 下载、校验并安装新版本；没有打开的窗口时 DeepL Rust 会自动重启。",
   "upd.downloading": "正在下载版本 {0}…",
   "upd.ready": "版本 {0} 已安装，重启后生效。",
-  "upd.restart": "立即重启"
+  "upd.restart": "立即重启",
+  "shell.translate_with": "使用 DeepL Rust 翻译",
+  "set.explorer_menu": "文件资源管理器中的“使用 DeepL Rust 翻译”",
+  "set.explorer_menu_desc": "在文件资源管理器中右键单击文档或图片即可翻译。在 Windows 11 中位于“显示更多选项”下。",
+  "about.install": "安装",
+  "about.installed": "已为当前用户安装到 {0}，带有开始菜单快捷方式和“设置 → 应用”中的条目。",
+  "about.portable": "从 {0} 运行的便携版：没有开始菜单快捷方式，也没有“设置 → 应用”中的条目。",
+  "btn.install": "安装",
+  "uninstall.ask": "从此电脑删除 DeepL Rust。\n\n同时删除历史记录、已保存的翻译和登录信息吗？\n\n是：删除。\n否：保留。\n取消：不卸载。",
+  "notify.file_done": "翻译已完成",
+  "notify.file_failed": "翻译失败",
+  "notify.updated": "DeepL Rust 已更新到 {0}",
+  "notify.updated_body": "已在后台更新。设置和历史记录均已保留。",
+  "notify.whats_new": "新功能",
+  "err.install": "无法安装：{0}"
 }

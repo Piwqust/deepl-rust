@@ -27,7 +27,7 @@ use serde_json::json;
 use deepl_rust_core::account::{Account, DEEPL_MCP_URL};
 use deepl_rust_core::settings::Settings;
 use deepl_rust_core::store::Store;
-use deepl_rust_core::sys::{hook, shell, window as win};
+use deepl_rust_core::sys::{hook, install, shell, window as win};
 use deepl_rust_core::{util, worker};
 
 use hub::{hub, hub_mut, Hub, Msg};
@@ -67,9 +67,35 @@ fn main() {
         hook::signal_quit();
         return;
     }
+    if args.iter().any(|a| a == "--uninstall") {
+        uninstall(&args);
+        return;
+    }
     // Started by an update: the copy it replaces is still quitting and holds the single-instance lock.
-    if let Some(pid) = args.iter().position(|a| a == "--wait-pid").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
-        shell::wait_for_exit(pid, 15_000);
+    let updated = match args.iter().position(|a| a == "--wait-pid").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
+        Some(pid) => {
+            shell::wait_for_exit(pid, 15_000);
+            // `--installed`: the portable copy handed over to the installed one, not an update.
+            !args.iter().any(|a| a == "--installed")
+        }
+        None => false,
+    };
+    // File Explorer's "Translate with DeepL Rust": `--translate <file>`, once per file.
+    let files: Vec<PathBuf> = args.windows(2).filter(|pair| pair[0] == "--translate").map(|pair| PathBuf::from(&pair[1])).collect();
+    if !files.is_empty() && hook::send_files(&files) {
+        return;
+    }
+    // The downloaded exe installs itself for this user and starts from there, unless it is a
+    // portable copy or one is already running.
+    if let Ok(exe) = std::env::current_exe() {
+        if !install::is_installed_copy(&exe) && !install::is_portable(&exe, &args) && !hook::running() {
+            if let Ok(installed) = install::install_from(&exe) {
+                let rest: Vec<&String> = args.iter().skip(1).collect();
+                if std::process::Command::new(&installed).args(rest).spawn().is_ok() {
+                    return;
+                }
+            }
+        }
     }
     let background = args.iter().any(|a| a == "--background");
     choose_renderer(&Settings::load(&Store::new(Store::default_dir())));
@@ -88,7 +114,43 @@ fn main() {
     if store.import_copycopy() {
         store.log("using the sign-in of CopyCopy");
     }
-    run(store, Mode::Normal { background });
+    run(store, Mode::Normal { background, files, updated });
+}
+
+/// `--uninstall` (Settings → Apps → Installed apps, or `--uninstall --quiet`): closes the running
+/// copy, removes the Start menu shortcut, the Installed apps entry, the File Explorer menu and
+/// start with Windows, optionally the owner's data, then the program folder once this process ends.
+fn uninstall(args: &[String]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDCANCEL, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNOCANCEL};
+    let store = Store::new(Store::default_dir());
+    deepl_rust_core::i18n::set(&Settings::load(&store).ui_lang);
+    let mut delete_data = false;
+    if !args.iter().any(|a| a == "--quiet") {
+        let text = util::wide(&deepl_rust_core::i18n::tr("uninstall.ask"));
+        let title = util::wide("DeepL Rust");
+        let answer = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) };
+        if answer == IDCANCEL || answer == 0 {
+            return;
+        }
+        delete_data = answer == IDYES;
+    }
+    if hook::signal_quit() {
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while hook::running() && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    install::unregister();
+    if delete_data {
+        let _ = std::fs::remove_dir_all(store.dir());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if install::is_installed_copy(&exe) {
+            if let Some(dir) = exe.parent() {
+                install::schedule_removal(dir);
+            }
+        }
+    }
 }
 
 /// A fresh data folder for the self-test inside the folder it was given. Only a folder that an
@@ -116,7 +178,8 @@ fn choose_renderer(settings: &Settings) {
 }
 
 enum Mode {
-    Normal { background: bool },
+    /// `files`: to translate at once; `updated`: started by an update, which a toast reports.
+    Normal { background: bool, files: Vec<PathBuf>, updated: bool },
     SelfTest(PathBuf),
     /// `--bench <folder>`: a start into the tray, measured; off screen like the self-test.
     Bench(PathBuf),
@@ -129,6 +192,9 @@ fn run(store: Store, mode: Mode) {
     application().with_assets(assets::Assets).run(move |cx| {
         let mark = |name: &'static str| (name, started.elapsed().as_secs_f64() * 1000.0);
         let mut marks = vec![mark("platform")];
+        // One AppUserModelID for the windows, the Start menu shortcut and the toasts.
+        cx.set_app_identity(install::APP_ID, "DeepL Rust");
+        cx.on_system_notification_response(hub::notification_response);
         gpui_kit::init(cx);
         quick::bind_keys(cx);
         marks.push(mark("kit_init"));
@@ -213,9 +279,11 @@ fn run(store: Store, mode: Mode) {
                 selftest::run_steps(dir.clone(), report, cx);
             }
             Mode::Bench(dir) => selftest::bench(dir.clone(), windows_ms, cx),
-            Mode::Normal { background } => {
+            Mode::Normal { background, files, updated } => {
                 let welcomed = hub(cx).settings.welcomed;
-                if !background || !signed_in {
+                if !files.is_empty() {
+                    hub::open_files(files.clone(), cx);
+                } else if !background || !signed_in {
                     // The first start, or no sign-in yet: show the window so the owner sees what to do.
                     if signed_in && welcomed {
                         hub::open_main(0, cx);
@@ -228,6 +296,20 @@ fn run(store: Store, mode: Mode) {
                     hub(cx).save_settings();
                 }
                 store.log(&format!("started in {} ms (GPUI); version {}; signed in: {signed_in}; background: {background}", windows_ms as u64, deepl_rust_core::update::current_version()));
+                if *updated {
+                    hub::notify_updated(cx);
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    if install::is_installed_copy(&exe) {
+                        // Keeps the Start menu shortcut and the Installed apps entry on this version.
+                        let log = store.clone();
+                        std::thread::spawn(move || {
+                            if let Err(e) = install::register(&exe, false) {
+                                log.log(&e);
+                            }
+                        });
+                    }
+                }
                 hub::start_auto_update(cx);
                 if hub(cx).main.is_none() {
                     // Started into the tray: once start-up settles, hand back what it touched.

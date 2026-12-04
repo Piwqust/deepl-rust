@@ -21,7 +21,7 @@ use deepl_rust_core::deepl::WriteMode;
 use deepl_rust_core::diff;
 use deepl_rust_core::{history, i18n, lang, update};
 use deepl_rust_core::settings::{Hotkey, Settings, DEFAULT_REPLACE_HOTKEY, DEFAULT_SCREEN_HOTKEY, DEFAULT_WRITE_HOTKEY};
-use deepl_rust_core::sys::{hook, ocr, shell, window as win};
+use deepl_rust_core::sys::{hook, install, ocr, shell, window as win};
 use deepl_rust_core::util::{self, snippet};
 use deepl_rust_core::worker::{self, DocState, Job, Save};
 use windows_sys::Win32::Foundation::HWND;
@@ -954,10 +954,29 @@ impl MainView {
         cx.notify();
     }
 
-    pub fn document(&mut self, id: u64, state: DocState, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn document(&mut self, id: u64, state: DocState, window: &mut Window, cx: &mut Context<Self>) {
         let done = matches!(state, DocState::Done { .. });
         let failed = matches!(state, DocState::Failed(_));
         let mut image = false;
+        // A file takes a while; if the owner went elsewhere meanwhile, Windows tells them.
+        if (done || failed) && !window.is_window_active() {
+            let source = self.files.iter().find(|f| f.id == id).map(|f| f.path.clone());
+            let name = source.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            match &state {
+                DocState::Done { path } => {
+                    let shown = path.display().to_string();
+                    hub::notify(
+                        &format!("file-{id}"),
+                        i18n::tr("notify.file_done"),
+                        name,
+                        vec![(format!("open:{shown}"), i18n::tr("btn.open")), (format!("reveal:{shown}"), i18n::tr("btn.show_in_folder"))],
+                        cx,
+                    );
+                }
+                DocState::Failed(reason) => hub::notify(&format!("file-{id}"), i18n::tr("notify.file_failed"), format!("{name}\n{reason}"), vec![], cx),
+                _ => {}
+            }
+        }
         if let Some(job) = self.files.iter_mut().find(|f| f.id == id) {
             job.state = state;
             image = job.image;
@@ -2074,6 +2093,16 @@ impl MainView {
                 )
                 .into_any_element(),
                 setting_row(
+                    &i18n::tr("set.explorer_menu"),
+                    &i18n::tr("set.explorer_menu_desc"),
+                    Switch::new("explorer-menu").checked(install::explorer_menu_enabled()).on_click(cx.listener(|_, checked: &bool, _, cx| {
+                        install::set_explorer_menu(*checked, &i18n::tr("shell.translate_with"));
+                        cx.notify();
+                    })),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
                     &i18n::tr("set.close"),
                     &i18n::tr("set.close_desc"),
                     RadioGroup::vertical("close")
@@ -2772,6 +2801,13 @@ impl MainView {
         let checking = matches!(state, UpdateState::Checking | UpdateState::Downloading(_));
         let ready = matches!(state, UpdateState::Ready(_));
         let auto_update = hub(cx).settings.auto_update;
+        let exe = std::env::current_exe().unwrap_or_default();
+        let installed = install::is_installed_copy(&exe);
+        let install_line = if installed {
+            i18n::fmt1("about.installed", &install::install_dir().display().to_string())
+        } else {
+            i18n::fmt1("about.portable", &exe.parent().map(|d| d.display().to_string()).unwrap_or_default())
+        };
         v_flex()
             .gap(px(16.))
             .child(
@@ -2824,6 +2860,15 @@ impl MainView {
                     )
                     .into_any_element(),
                     setting_row(&i18n::tr("set.auto_update"), &i18n::tr("set.auto_update_desc"), self.switch("auto-update", auto_update, cx, |s, v| s.auto_update = v), p).into_any_element(),
+                    setting_row(
+                        &i18n::tr("about.install"),
+                        &install_line,
+                        h_flex().when(!installed, |this| {
+                            this.child(button("install-now", i18n::tr("btn.install")).primary().on_click(|_, _, cx| hub::install_now(cx)))
+                        }),
+                        p,
+                    )
+                    .into_any_element(),
                     setting_row(
                         &i18n::tr("about.license"),
                         &i18n::tr("about.license_desc"),

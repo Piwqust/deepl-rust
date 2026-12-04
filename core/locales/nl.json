@@ -483,5 +483,19 @@
   "set.auto_update_desc": "Nieuwe versies van GitHub worden op de achtergrond gedownload, gecontroleerd en geïnstalleerd; DeepL Rust herstart als er geen venster open is.",
   "upd.downloading": "Versie {0} downloaden…",
   "upd.ready": "Versie {0} is geïnstalleerd en start na een herstart.",
-  "upd.restart": "Nu herstarten"
+  "upd.restart": "Nu herstarten",
+  "shell.translate_with": "Vertalen met DeepL Rust",
+  "set.explorer_menu": "‘Vertalen met DeepL Rust’ in Verkenner",
+  "set.explorer_menu_desc": "Klik in Verkenner met rechts op een document of afbeelding om het te vertalen. In Windows 11 onder Meer opties weergeven.",
+  "about.install": "Installatie",
+  "about.installed": "Geïnstalleerd voor deze gebruiker in {0}, met snelkoppeling in het Startmenu en een vermelding in Instellingen → Apps.",
+  "about.portable": "Draagbare kopie vanuit {0}: geen snelkoppeling in Start, geen vermelding in Instellingen → Apps.",
+  "btn.install": "Installeren",
+  "uninstall.ask": "DeepL Rust van deze pc verwijderen.\n\nOok geschiedenis, opgeslagen vertalingen en aanmelding verwijderen?\n\nJa: verwijderen.\nNee: bewaren.\nAnnuleren: niet verwijderen.",
+  "notify.file_done": "Vertaling klaar",
+  "notify.file_failed": "Vertaling mislukt",
+  "notify.updated": "DeepL Rust is bijgewerkt naar {0}",
+  "notify.updated_body": "Op de achtergrond bijgewerkt. Instellingen en geschiedenis blijven bewaard.",
+  "notify.whats_new": "Wat is er nieuw",
+  "err.install": "Installeren mislukt: {0}"
 }

@@ -483,5 +483,19 @@
   "set.auto_update_desc": "Les nouvelles versions GitHub sont téléchargées, vérifiées et installées en arrière-plan ; DeepL Rust redémarre quand aucune fenêtre n'est ouverte.",
   "upd.downloading": "Téléchargement de la version {0}…",
   "upd.ready": "La version {0} est installée et démarrera après un redémarrage.",
-  "upd.restart": "Redémarrer maintenant"
+  "upd.restart": "Redémarrer maintenant",
+  "shell.translate_with": "Traduire avec DeepL Rust",
+  "set.explorer_menu": "« Traduire avec DeepL Rust » dans l’Explorateur",
+  "set.explorer_menu_desc": "Faites un clic droit sur un document ou une image dans l’Explorateur de fichiers pour le traduire. Sous Windows 11, sous Afficher d’autres options.",
+  "about.install": "Installation",
+  "about.installed": "Installé pour cet utilisateur dans {0}, avec un raccourci dans le menu Démarrer et une entrée dans Paramètres → Applications.",
+  "about.portable": "Copie portable lancée depuis {0} : pas de raccourci Démarrer, pas d’entrée dans Paramètres → Applications.",
+  "btn.install": "Installer",
+  "uninstall.ask": "Supprimer DeepL Rust de ce PC.\n\nSupprimer aussi l’historique, les traductions enregistrées et la connexion ?\n\nOui : les supprimer.\nNon : les garder.\nAnnuler : ne pas désinstaller.",
+  "notify.file_done": "Traduction prête",
+  "notify.file_failed": "Échec de la traduction",
+  "notify.updated": "DeepL Rust est passé à la version {0}",
+  "notify.updated_body": "Mis à jour en arrière-plan. Vos réglages et l’historique sont conservés.",
+  "notify.whats_new": "Nouveautés",
+  "err.install": "Installation impossible : {0}"
 }

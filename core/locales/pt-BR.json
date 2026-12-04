@@ -483,5 +483,19 @@
   "set.auto_update_desc": "Novas versões do GitHub são baixadas, verificadas e instaladas em segundo plano; o DeepL Rust reinicia quando nenhuma janela está aberta.",
   "upd.downloading": "Baixando a versão {0}…",
   "upd.ready": "A versão {0} está instalada e será iniciada após reiniciar.",
-  "upd.restart": "Reiniciar agora"
+  "upd.restart": "Reiniciar agora",
+  "shell.translate_with": "Traduzir com o DeepL Rust",
+  "set.explorer_menu": "“Traduzir com o DeepL Rust” no Explorador",
+  "set.explorer_menu_desc": "Clique com o botão direito em um documento ou imagem no Explorador de Arquivos para traduzi-lo. No Windows 11 fica em Mostrar mais opções.",
+  "about.install": "Instalação",
+  "about.installed": "Instalado para este usuário em {0}, com atalho no menu Iniciar e uma entrada em Configurações → Aplicativos.",
+  "about.portable": "Cópia portátil executada de {0}: sem atalho no Iniciar e sem entrada em Configurações → Aplicativos.",
+  "btn.install": "Instalar",
+  "uninstall.ask": "Remover o DeepL Rust deste PC.\n\nExcluir também o histórico, as traduções salvas e o login?\n\nSim: excluir.\nNão: manter.\nCancelar: não desinstalar.",
+  "notify.file_done": "Tradução pronta",
+  "notify.file_failed": "A tradução falhou",
+  "notify.updated": "DeepL Rust foi atualizado para {0}",
+  "notify.updated_body": "Atualizado em segundo plano. Suas configurações e histórico foram mantidos.",
+  "notify.whats_new": "Novidades",
+  "err.install": "Não foi possível instalar: {0}"
 }

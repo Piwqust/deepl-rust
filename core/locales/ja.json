@@ -483,5 +483,19 @@
   "set.auto_update_desc": "GitHub の新しいバージョンをバックグラウンドでダウンロード・検証・インストールし、ウィンドウが開いていないときに DeepL Rust を再起動します。",
   "upd.downloading": "バージョン {0} をダウンロード中…",
   "upd.ready": "バージョン {0} をインストールしました。再起動後に有効になります。",
-  "upd.restart": "今すぐ再起動"
+  "upd.restart": "今すぐ再起動",
+  "shell.translate_with": "DeepL Rust で翻訳",
+  "set.explorer_menu": "エクスプローラーの「DeepL Rust で翻訳」",
+  "set.explorer_menu_desc": "エクスプローラーで文書や画像を右クリックすると翻訳できます。Windows 11 では「その他のオプションを確認」の中にあります。",
+  "about.install": "インストール",
+  "about.installed": "このユーザー用に {0} にインストール済み。スタートメニューのショートカットと「設定 → アプリ」の項目があります。",
+  "about.portable": "{0} から実行中のポータブル版：スタートメニューのショートカットも「設定 → アプリ」の項目もありません。",
+  "btn.install": "インストール",
+  "uninstall.ask": "この PC から DeepL Rust を削除します。\n\n履歴、保存した翻訳、サインイン情報も削除しますか？\n\nはい：削除する。\nいいえ：残す。\nキャンセル：アンインストールしない。",
+  "notify.file_done": "翻訳が完了しました",
+  "notify.file_failed": "翻訳に失敗しました",
+  "notify.updated": "DeepL Rust を {0} に更新しました",
+  "notify.updated_body": "バックグラウンドで更新しました。設定と履歴はそのままです。",
+  "notify.whats_new": "新機能",
+  "err.install": "インストールできません：{0}"
 }

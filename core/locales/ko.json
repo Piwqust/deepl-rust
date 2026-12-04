@@ -483,5 +483,19 @@
   "set.auto_update_desc": "GitHub의 새 버전을 백그라운드에서 다운로드하고 확인한 뒤 설치하며, 열린 창이 없을 때 DeepL Rust를 다시 시작합니다.",
   "upd.downloading": "버전 {0} 다운로드 중…",
   "upd.ready": "버전 {0}이(가) 설치되었습니다. 다시 시작하면 적용됩니다.",
-  "upd.restart": "지금 다시 시작"
+  "upd.restart": "지금 다시 시작",
+  "shell.translate_with": "DeepL Rust로 번역",
+  "set.explorer_menu": "파일 탐색기의 \"DeepL Rust로 번역\"",
+  "set.explorer_menu_desc": "파일 탐색기에서 문서나 이미지를 마우스 오른쪽 단추로 클릭해 번역하세요. Windows 11에서는 '추가 옵션 표시' 아래에 있습니다.",
+  "about.install": "설치",
+  "about.installed": "이 사용자용으로 {0}에 설치됨. 시작 메뉴 바로 가기와 설정 → 앱 항목이 있습니다.",
+  "about.portable": "{0}에서 실행 중인 휴대용 사본: 시작 메뉴 바로 가기와 설정 → 앱 항목이 없습니다.",
+  "btn.install": "설치",
+  "uninstall.ask": "이 PC에서 DeepL Rust를 제거합니다.\n\n기록, 저장된 번역, 로그인 정보도 삭제할까요?\n\n예: 삭제합니다.\n아니요: 유지합니다.\n취소: 제거하지 않습니다.",
+  "notify.file_done": "번역 완료",
+  "notify.file_failed": "번역 실패",
+  "notify.updated": "DeepL Rust가 {0}(으)로 업데이트되었습니다",
+  "notify.updated_body": "백그라운드에서 업데이트했습니다. 설정과 기록은 유지됩니다.",
+  "notify.whats_new": "새로운 기능",
+  "err.install": "설치할 수 없음: {0}"
 }

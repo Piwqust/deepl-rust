@@ -128,7 +128,12 @@ pub enum SysEvent {
     HotkeyTaken(String),
     /// A mouse button went down outside the watched window (see `watch_clicks`).
     ClickOutside,
+    /// Files to translate, handed over by a second start (File Explorer's "Translate with DeepL Rust").
+    OpenFiles(Vec<std::path::PathBuf>),
 }
+
+/// `COPYDATASTRUCT::dwData` of a file list sent by `send_files`.
+const COPY_FILES: usize = 0x4452_4631;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -221,6 +226,33 @@ pub fn signal_running_instance() -> bool {
     unsafe {
         let running = FindWindowW(wide(CLASS).as_ptr(), null());
         !running.is_null() && PostMessageW(running, WM_SHOW_REQUEST, 0, 0) != 0
+    }
+}
+
+/// True if another DeepL Rust runs in this Windows session.
+pub fn running() -> bool {
+    unsafe { !FindWindowW(wide(CLASS).as_ptr(), null()).is_null() }
+}
+
+/// Hands files to the running DeepL Rust to translate. Returns false if none runs or it did not
+/// take them.
+pub fn send_files(files: &[std::path::PathBuf]) -> bool {
+    let text = files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n");
+    let data: Vec<u16> = text.encode_utf16().collect();
+    unsafe {
+        let running = FindWindowW(wide(CLASS).as_ptr(), null());
+        if running.is_null() {
+            return false;
+        }
+        // The running copy brings its window up; Windows lets it take the foreground from us.
+        AllowSetForegroundWindow(ASFW_ANY);
+        let copy = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
+            dwData: COPY_FILES,
+            cbData: (data.len() * 2) as u32,
+            lpData: data.as_ptr() as *mut c_void,
+        };
+        let mut result = 0usize;
+        SendMessageTimeoutW(running, WM_COPYDATA, 0, &copy as *const _ as LPARAM, SMTO_ABORTIFHUNG, 5000, &mut result) != 0 && result == 1
     }
 }
 
@@ -707,6 +739,22 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         WM_SHOW_REQUEST => {
             emit(SysEvent::Tray(TrayCommand::Open));
             0
+        }
+        WM_COPYDATA => {
+            let copy = lparam as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+            if copy.is_null() || (*copy).dwData != COPY_FILES || (*copy).lpData.is_null() {
+                return 0;
+            }
+            let units = std::slice::from_raw_parts((*copy).lpData as *const u16, (*copy).cbData as usize / 2);
+            let files: Vec<std::path::PathBuf> = String::from_utf16_lossy(units)
+                .split('\n')
+                .filter(|line| !line.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .collect();
+            if !files.is_empty() {
+                emit(SysEvent::OpenFiles(files));
+            }
+            1
         }
         WM_QUIT_REQUEST => {
             emit(SysEvent::Tray(TrayCommand::Quit));

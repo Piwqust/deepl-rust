@@ -483,5 +483,19 @@
   "set.auto_update_desc": "Neue Versionen von GitHub werden im Hintergrund geladen, geprüft und installiert; DeepL Rust startet neu, wenn kein Fenster offen ist.",
   "upd.downloading": "Version {0} wird geladen…",
   "upd.ready": "Version {0} ist installiert und startet nach einem Neustart.",
-  "upd.restart": "Jetzt neu starten"
+  "upd.restart": "Jetzt neu starten",
+  "shell.translate_with": "Mit DeepL Rust übersetzen",
+  "set.explorer_menu": "„Mit DeepL Rust übersetzen“ im Explorer",
+  "set.explorer_menu_desc": "Klicken Sie im Explorer mit der rechten Maustaste auf ein Dokument oder Bild, um es zu übersetzen. Unter Windows 11 unter „Weitere Optionen anzeigen“.",
+  "about.install": "Installation",
+  "about.installed": "Für diesen Benutzer installiert in {0}, mit Verknüpfung im Startmenü und Eintrag unter Einstellungen → Apps.",
+  "about.portable": "Portable Kopie aus {0}: keine Startmenü-Verknüpfung, kein Eintrag unter Einstellungen → Apps.",
+  "btn.install": "Installieren",
+  "uninstall.ask": "DeepL Rust von diesem PC entfernen.\n\nAuch Verlauf, gespeicherte Übersetzungen und Anmeldung löschen?\n\nJa: löschen.\nNein: behalten.\nAbbrechen: nicht deinstallieren.",
+  "notify.file_done": "Übersetzung fertig",
+  "notify.file_failed": "Übersetzung fehlgeschlagen",
+  "notify.updated": "DeepL Rust wurde auf {0} aktualisiert",
+  "notify.updated_body": "Im Hintergrund aktualisiert. Einstellungen und Verlauf bleiben erhalten.",
+  "notify.whats_new": "Neuigkeiten",
+  "err.install": "Installation nicht möglich: {0}"
 }
