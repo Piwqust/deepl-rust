@@ -70,6 +70,11 @@ pub fn start(tray: bool, emit_event: impl Fn(SysEvent) + Send + 'static) -> Resu
                 emit(SysEvent::OpenFiles(files));
             }
         }
+        "action" => {
+            if let Some(command) = request.lines().nth(1).and_then(|name| TrayCommand::from_action(name.trim())) {
+                emit(SysEvent::Tray(command));
+            }
+        }
         "show" => emit(SysEvent::Tray(TrayCommand::Open)),
         "quit" => emit(SysEvent::Tray(TrayCommand::Quit)),
         // From `deepl-rust --shortcut translate` and the like, which a desktop's own shortcut can run.
@@ -113,6 +118,11 @@ pub fn set_tooltip(text: &str) {
 /// Asks an already running DeepL Rust to show its window. Returns false if none runs.
 pub fn signal_running_instance() -> bool {
     instance::send("show")
+}
+
+/// Hands an action (`clipboard`, `screen`, `write`, `settings`, `open`) to the running copy.
+pub fn send_action(name: &str) -> bool {
+    instance::send(&format!("action\n{name}"))
 }
 
 /// Whether a DeepL Rust already runs (its single-instance socket answers).
