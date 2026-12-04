@@ -123,6 +123,8 @@ On its first start the exe installs itself for your Windows user, with no admini
 - **DeepL Rust** appears in the Start menu (pin it to Start or the taskbar like any app) and in **Settings → Apps → Installed apps**, where *Uninstall* removes it and asks whether to keep your history and sign-in;
 - File Explorer gets **Translate with DeepL Rust** on documents and pictures (on Windows 11 under *Show more options*); Settings → General turns it off;
 - a file that finishes translating while you work elsewhere shows a Windows notification with *Open* and *Show in folder*.
+- right-click its taskbar or Start icon for *Translate clipboard*, *Translate screen area*, *Write* and *Settings*;
+- Settings → Appearance can follow your Windows accent colour and put Windows 11's Mica material behind the main window.
 
 > **Portable instead:** take `deepl-rust-vX.Y.Z-windows-x64.zip`. A file named `portable` next to the exe (the zip has one) or the `--portable` flag keeps it where it is, with no Start menu entry and no registry changes. Settings, encrypted OAuth tokens and history live in `%LOCALAPPDATA%\DeepLRust` either way. Settings → About → *Install* turns a portable copy into an installed one.
 

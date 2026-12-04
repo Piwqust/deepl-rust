@@ -85,9 +85,13 @@ pub fn register(exe: &Path, fresh: bool) -> Result<(), String> {
     let exe_text = exe.display().to_string();
     // The first registration of a copy that came by an update or tools/deploy.ps1 counts as new.
     let fresh = fresh || read_string(UNINSTALL_KEY, "DisplayVersion").is_none();
+    // Anything out of place (another version, a moved exe, a deleted shortcut, an Explorer entry
+    // that points elsewhere) makes the whole registration run again.
+    let menu_command = read_string(&format!("{}\\command", verb_key("docx")), "");
     let up_to_date = read_string(UNINSTALL_KEY, "DisplayVersion").as_deref() == Some(version.as_str())
         && read_string(UNINSTALL_KEY, "DisplayIcon").as_deref() == Some(format!("{exe_text},0").as_str())
-        && shortcut_path().exists();
+        && shortcut_path().exists()
+        && menu_command.as_ref().is_none_or(|c| c.contains(&exe_text));
     if up_to_date && !fresh {
         return Ok(());
     }
@@ -117,7 +121,8 @@ pub fn register(exe: &Path, fresh: bool) -> Result<(), String> {
     if fresh || explorer_menu_enabled() {
         write_explorer_menu(exe, true, &crate::i18n::tr("shell.translate_with"));
     }
-    shortcut
+    let jump_list = make_jump_list(exe).map_err(|e| format!("jump list: {e}"));
+    shortcut.and(jump_list)
 }
 
 /// Removes everything `register` made. The files are removed by `schedule_removal`.
@@ -125,6 +130,7 @@ pub fn unregister() {
     let _ = super::shell::set_autostart(false);
     set_explorer_menu(false, "");
     let _ = std::fs::remove_file(shortcut_path());
+    clear_jump_list();
     delete_tree(UNINSTALL_KEY);
     delete_tree(AUMID_KEY);
 }
@@ -159,11 +165,9 @@ fn shortcut_path() -> PathBuf {
 /// The Start menu shortcut, with the AppUserModelID set on it: without it Windows shows the
 /// pinned icon and the running windows as two apps, and toasts lose the app's name and icon.
 fn make_shortcut(exe: &Path, link_path: &Path) -> windows::core::Result<()> {
-    use windows::core::{Interface, HSTRING, PWSTR};
+    use windows::core::{Interface, HSTRING};
     use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemAlloc, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
-    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
@@ -179,18 +183,8 @@ fn make_shortcut(exe: &Path, link_path: &Path) -> windows::core::Result<()> {
         link.SetIconLocation(&HSTRING::from(exe.as_os_str()), 0)?;
 
         let store: IPropertyStore = link.cast()?;
-        let id: Vec<u16> = APP_ID.encode_utf16().chain(Some(0)).collect();
-        let memory = CoTaskMemAlloc(id.len() * 2) as *mut u16;
-        if memory.is_null() {
-            return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY));
-        }
-        std::ptr::copy_nonoverlapping(id.as_ptr(), memory, id.len());
-        let mut value = PROPVARIANT::default();
-        (*value.Anonymous.Anonymous).vt = VT_LPWSTR;
-        (*value.Anonymous.Anonymous).Anonymous.pwszVal = PWSTR(memory);
-        let set = store.SetValue(&PKEY_AppUserModel_ID, &value).and_then(|_| store.Commit());
-        let _ = PropVariantClear(&mut value);
-        set?;
+        set_text_property(&store, &PKEY_AppUserModel_ID, APP_ID)?;
+        store.Commit()?;
 
         if let Some(dir) = link_path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -199,6 +193,95 @@ fn make_shortcut(exe: &Path, link_path: &Path) -> windows::core::Result<()> {
         file.Save(&HSTRING::from(link_path.as_os_str()), true)?;
     }
     Ok(())
+}
+
+/// A `VT_LPWSTR` value on a shell property store, the type the AppUserModel and Title keys expect.
+unsafe fn set_text_property(
+    store: &windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+    key: &windows::Win32::Foundation::PROPERTYKEY,
+    text: &str,
+) -> windows::core::Result<()> {
+    use windows::core::PWSTR;
+    use windows::Win32::System::Com::CoTaskMemAlloc;
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
+    use windows::Win32::System::Variant::VT_LPWSTR;
+
+    let units: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let memory = CoTaskMemAlloc(units.len() * 2) as *mut u16;
+    if memory.is_null() {
+        return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY));
+    }
+    std::ptr::copy_nonoverlapping(units.as_ptr(), memory, units.len());
+    let mut value = PROPVARIANT::default();
+    (*value.Anonymous.Anonymous).vt = VT_LPWSTR;
+    (*value.Anonymous.Anonymous).Anonymous.pwszVal = PWSTR(memory);
+    let set = store.SetValue(key, &value);
+    let _ = PropVariantClear(&mut value);
+    set
+}
+
+/// The tasks on the taskbar and Start menu jump list (right-click on DeepL Rust): translate the
+/// clipboard, translate a screen area, Write, Settings. Each starts `exe --action <name>`, which
+/// hands the action to the running copy or starts one to do it.
+pub fn make_jump_list(exe: &Path) -> windows::core::Result<()> {
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::Win32::UI::Shell::{DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink};
+
+    let tasks = [
+        ("clipboard", crate::i18n::tr("tray.clipboard")),
+        ("screen", crate::i18n::tr("tray.screen")),
+        ("write", crate::i18n::tr("tab.write")),
+        ("settings", crate::i18n::tr("menu.settings")),
+    ];
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+        list.SetAppID(&HSTRING::from(APP_ID))?;
+        let mut slots = 0u32;
+        let _removed: IObjectArray = list.BeginList(&mut slots)?;
+        let collection: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        for (action, title) in tasks {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+            link.SetArguments(&HSTRING::from(format!("--action {action}")))?;
+            link.SetIconLocation(&HSTRING::from(exe.as_os_str()), 0)?;
+            link.SetDescription(&HSTRING::from(title.as_str()))?;
+            let store: IPropertyStore = link.cast()?;
+            set_text_property(&store, &PKEY_Title, &title)?;
+            store.Commit()?;
+            collection.AddObject(&link)?;
+        }
+        let array: IObjectArray = collection.cast()?;
+        list.AddUserTasks(&array)?;
+        list.CommitList()?;
+    }
+    Ok(())
+}
+
+fn clear_jump_list() {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{DestinationList, ICustomDestinationList};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if let Ok(list) = CoCreateInstance::<_, ICustomDestinationList>(&DestinationList, None, CLSCTX_INPROC_SERVER) {
+            let _ = list.DeleteList(&HSTRING::from(APP_ID));
+        }
+    }
+}
+
+/// After the interface language changed: the Explorer entry and the jump list in the new language.
+pub fn relabel(label: &str) {
+    relabel_explorer_menu(label);
+    if let Ok(exe) = std::env::current_exe() {
+        if is_installed_copy(&exe) {
+            let _ = make_jump_list(&exe);
+        }
+    }
 }
 
 fn verb_key(ext: &str) -> String {
