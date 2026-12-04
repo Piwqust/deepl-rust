@@ -2160,6 +2160,10 @@ impl MainView {
                 )
                 .into_any_element(),
                 setting_row(&i18n::tr("set.notifications"), &i18n::tr("set.notifications_desc"), self.switch("notifications", s.notifications, cx, |s, v| s.notifications = v), p).into_any_element(),
+            ]
+            .into_iter()
+            // File Explorer's menu has no Linux counterpart.
+            .chain(cfg!(not(target_os = "linux")).then(|| {
                 setting_row(
                     &i18n::tr("set.explorer_menu"),
                     &i18n::tr("set.explorer_menu_desc"),
@@ -2169,7 +2173,9 @@ impl MainView {
                     })),
                     p,
                 )
-                .into_any_element(),
+                .into_any_element()
+            }))
+            .chain([
                 setting_row(
                     &i18n::tr("set.close"),
                     &i18n::tr("set.close_desc"),
@@ -2185,7 +2191,8 @@ impl MainView {
                     p,
                 )
                 .into_any_element(),
-            ],
+            ])
+            .collect(),
             p,
         )
     }
@@ -2963,6 +2970,10 @@ impl MainView {
                     )
                     .into_any_element(),
                     setting_row(&i18n::tr("set.auto_update"), &i18n::tr("set.auto_update_desc"), self.switch("auto-update", auto_update, cx, |s, v| s.auto_update = v), p).into_any_element(),
+                ]
+                .into_iter()
+                // Linux installs through the .deb, or the AppImage stays where the owner put it.
+                .chain(cfg!(not(target_os = "linux")).then(|| {
                     setting_row(
                         &i18n::tr("about.install"),
                         &install_line,
@@ -2971,7 +2982,9 @@ impl MainView {
                         }),
                         p,
                     )
-                    .into_any_element(),
+                    .into_any_element()
+                }))
+                .chain([
                     setting_row(
                         &i18n::tr("about.license"),
                         &i18n::tr("about.license_desc"),
@@ -2998,7 +3011,8 @@ impl MainView {
                         p,
                     )
                     .into_any_element(),
-                ],
+                ])
+                .collect(),
                 p,
             ))
     }
