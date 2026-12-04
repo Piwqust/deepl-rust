@@ -68,6 +68,8 @@ fn main() {
         hook::signal_quit();
         return;
     }
+    // Windows' Installed apps entry; a Mac app goes to the Bin instead.
+    #[cfg(windows)]
     if args.iter().any(|a| a == "--uninstall") {
         uninstall(&args);
         return;
@@ -121,6 +123,7 @@ fn main() {
 /// `--uninstall` (Settings → Apps → Installed apps, or `--uninstall --quiet`): closes the running
 /// copy, removes the Start menu shortcut, the Installed apps entry, the File Explorer menu and
 /// start with Windows, optionally the owner's data, then the program folder once this process ends.
+#[cfg(windows)]
 fn uninstall(args: &[String]) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDCANCEL, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNOCANCEL};
     let store = Store::new(Store::default_dir());

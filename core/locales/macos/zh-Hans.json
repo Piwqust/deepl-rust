@@ -40,5 +40,6 @@
   "mac.show_all": "全部显示",
   "mac.window": "窗口",
   "mac.minimize": "最小化",
-  "mac.close": "关闭窗口"
+  "mac.close": "关闭窗口",
+  "err.not_bundle": "此副本并非从 DeepL Rust.app 运行，因此没有可拷贝到“应用程序”的内容。"
 }

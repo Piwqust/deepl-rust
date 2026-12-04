@@ -40,5 +40,6 @@
   "mac.show_all": "Tout afficher",
   "mac.window": "Fenêtre",
   "mac.minimize": "Placer dans le Dock",
-  "mac.close": "Fermer la fenêtre"
+  "mac.close": "Fermer la fenêtre",
+  "err.not_bundle": "Cette copie ne s'exécute pas depuis DeepL Rust.app : il n'y a rien à copier dans Applications."
 }

@@ -40,5 +40,6 @@
   "mac.show_all": "Tümünü Göster",
   "mac.window": "Pencere",
   "mac.minimize": "Simge Durumuna Küçült",
-  "mac.close": "Pencereyi Kapat"
+  "mac.close": "Pencereyi Kapat",
+  "err.not_bundle": "Bu kopya DeepL Rust.app içinden çalışmıyor, bu yüzden Uygulamalar'a kopyalanacak bir şey yok."
 }

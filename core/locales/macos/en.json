@@ -40,5 +40,6 @@
   "mac.show_all": "Show All",
   "mac.window": "Window",
   "mac.minimize": "Minimize",
-  "mac.close": "Close Window"
+  "mac.close": "Close Window",
+  "err.not_bundle": "This copy does not run from DeepL Rust.app, so there is nothing to copy into Applications."
 }

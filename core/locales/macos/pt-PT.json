@@ -40,5 +40,6 @@
   "mac.show_all": "Mostrar tudo",
   "mac.window": "Janela",
   "mac.minimize": "Minimizar",
-  "mac.close": "Fechar janela"
+  "mac.close": "Fechar janela",
+  "err.not_bundle": "Esta cópia não é executada a partir do DeepL Rust.app, por isso não há nada para copiar para Aplicações."
 }

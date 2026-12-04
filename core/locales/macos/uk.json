@@ -40,5 +40,6 @@
   "mac.show_all": "Показати всі",
   "mac.window": "Вікно",
   "mac.minimize": "Згорнути",
-  "mac.close": "Закрити вікно"
+  "mac.close": "Закрити вікно",
+  "err.not_bundle": "Ця копія запущена не з DeepL Rust.app, тому копіювати до «Програм» нічого."
 }

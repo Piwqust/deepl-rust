@@ -40,5 +40,6 @@
   "mac.show_all": "모두 보기",
   "mac.window": "윈도우",
   "mac.minimize": "최소화",
-  "mac.close": "윈도우 닫기"
+  "mac.close": "윈도우 닫기",
+  "err.not_bundle": "이 사본은 DeepL Rust.app에서 실행되지 않으므로 응용 프로그램 폴더로 복사할 항목이 없습니다."
 }

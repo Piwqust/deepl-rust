@@ -40,5 +40,6 @@
   "mac.show_all": "Toon alles",
   "mac.window": "Venster",
   "mac.minimize": "Minimaliseer",
-  "mac.close": "Sluit venster"
+  "mac.close": "Sluit venster",
+  "err.not_bundle": "Deze kopie draait niet vanuit DeepL Rust.app, dus er is niets om naar Apps te kopiëren."
 }

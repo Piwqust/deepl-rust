@@ -40,5 +40,6 @@
   "mac.show_all": "すべてを表示",
   "mac.window": "ウインドウ",
   "mac.minimize": "しまう",
-  "mac.close": "ウインドウを閉じる"
+  "mac.close": "ウインドウを閉じる",
+  "err.not_bundle": "このコピーは DeepL Rust.app から実行されていないため、アプリケーションフォルダにコピーするものがありません。"
 }

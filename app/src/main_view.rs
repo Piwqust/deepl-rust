@@ -2159,6 +2159,8 @@ impl MainView {
                     p,
                 )
                 .into_any_element(),
+                // File Explorer only; Finder's "Open With" needs no switch.
+                #[cfg(windows)]
                 setting_row(
                     &i18n::tr("set.explorer_menu"),
                     &i18n::tr("set.explorer_menu_desc"),

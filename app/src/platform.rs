@@ -94,11 +94,41 @@ pub fn app_menus(cx: &mut gpui_kit::App) {
     ]);
 }
 
-/// A second launch from Finder or Launchpad while DeepL Rust runs brings up the main window.
+/// A second launch from Finder or Launchpad while DeepL Rust runs brings up the main window;
+/// files opened with DeepL Rust in Finder are translated.
 #[cfg(target_os = "macos")]
 pub fn on_reopen(app: &gpui_kit::Application) {
     use deepl_rust_core::sys::hook::{SysEvent, TrayCommand};
     app.on_reopen(|cx| crate::hub::dispatch(crate::hub::Msg::Sys(SysEvent::Tray(TrayCommand::Open)), cx));
+    // Finder's "Open With" and drops on the Dock icon (the document types in Info.plist).
+    app.on_open_urls(|urls| {
+        let files = urls
+            .iter()
+            .filter_map(|url| url.strip_prefix("file://"))
+            .map(|path| std::path::PathBuf::from(percent_decode(path)))
+            .collect();
+        deepl_rust_core::sys::hook::deliver_files(files);
+    });
+}
+
+/// "%20" and friends in a file URL back to bytes.
+#[cfg(target_os = "macos")]
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(value) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
+                out.push(value);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(not(target_os = "macos"))]
