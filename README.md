@@ -9,6 +9,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Piwqust/deepl-rust?color=d64026&style=for-the-badge)](https://github.com/Piwqust/deepl-rust/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows_10%2F11-x64-1a1a1e?style=for-the-badge&logo=windows)](https://github.com/Piwqust/deepl-rust/releases)
+[![macOS](https://img.shields.io/badge/macOS_13+-beta-1a1a1e?style=for-the-badge&logo=apple)](#macos-beta)
 [![Languages](https://img.shields.io/badge/UI_Languages-16_Official-b8311b?style=for-the-badge)](#16-official-deepl-ui-languages)
 [![License](https://img.shields.io/badge/License-MIT-0d8a5f?style=for-the-badge)](LICENSE)
 
@@ -125,6 +126,31 @@ On its first start the exe installs itself for your Windows user, with no admini
 
 > **Portable instead:** take `deepl-rust-vX.Y.Z-windows-x64.zip`. A file named `portable` next to the exe (the zip has one) or the `--portable` flag keeps it where it is, with no Start menu entry and no registry changes. Settings, encrypted OAuth tokens and history live in `%LOCALAPPDATA%\DeepLRust` either way. Settings → About → *Install* turns a portable copy into an installed one.
 
+### macOS (beta)
+
+A universal build for Apple silicon and Intel Macs, macOS 13 Ventura or later. Windows stays the primary build; the Mac build is compiled and checked on GitHub's macOS runners and has not yet been tried on a real Mac by the maintainers, so please report what you find in [Issues](https://github.com/Piwqust/deepl-rust/issues).
+
+1. Download **`DeepL-Rust-X.Y.Z-macos-universal.dmg`** from the [**Latest Release**](https://github.com/Piwqust/deepl-rust/releases/latest), open it and drag **DeepL Rust** onto **Applications**.
+2. **First launch of an unsigned app.** The project has no paid Apple Developer ID, so the app is signed ad hoc and not notarized, and macOS refuses a plain double-click the first time. Either right-click (or Control-click) **DeepL Rust** in Applications → **Open** → **Open**; on macOS 15 and later, if no *Open* button appears, go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/DeepL Rust.app"
+   ```
+
+3. DeepL Rust lives in the **menu bar** (no Dock icon until its window is open). Click **Sign in** to connect your DeepL account via the browser.
+
+**Permissions.** macOS asks before an app may watch keys, press keys or see the screen. Settings → **Permissions** shows each one with a button to its pane in System Settings → Privacy & Security:
+
+| Permission | Needed for | Without it |
+|---|---|---|
+| **Input Monitoring** | Noticing <kbd>⌘</kbd>+<kbd>C</kbd>+<kbd>C</kbd> in any app (a listen-only event tap: it only observes) | The gesture does nothing; the menu bar's *Translate clipboard* still works |
+| **Accessibility** | Pressing <kbd>⌘</kbd><kbd>C</kbd> to copy the selection and <kbd>⌘</kbd><kbd>V</kbd> to put a translation back | Copy the text yourself first; *Replace* cannot paste |
+| **Screen Recording** | The screen-capture translation (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>O</kbd>) | The capture sees only the desktop picture |
+
+macOS applies Input Monitoring and Screen Recording only after the app starts again (Settings → Permissions → *Restart DeepL Rust*). Because every build is signed ad hoc, macOS treats each new version as a new app: after an update you may have to allow these again (remove the old entry with **−**, then add the new one). The Mac build tells you when a new version is out but does not replace itself: download the new `.dmg` from the releases page.
+
+Your sign-in and history are encrypted with a key kept in your login **Keychain** and stored in `~/Library/Application Support/DeepLRust`. *Open at login* is in Settings → General; Finder's **Open With → DeepL Rust** translates a document or picture. To uninstall, quit DeepL Rust from the menu bar and drag it from Applications to the Bin (delete `~/Library/Application Support/DeepLRust` to remove your data too).
+
 ---
 
 ## Keyboard Shortcuts
@@ -136,6 +162,8 @@ On its first start the exe installs itself for your Windows user, with no admini
 | Capture & translate screen region | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Yes |
 | Translate while writing (replace) | Disabled *(suggested <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>)* | Yes |
 | Translate immediately | <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Built-in |
+
+On a Mac the gesture is <kbd>⌘</kbd>+<kbd>C</kbd>+<kbd>C</kbd> (as in DeepL's own Mac app) and the shortcuts keep <kbd>⌃</kbd> Control: <kbd>⌃</kbd><kbd>⌥</kbd><kbd>W</kbd>, <kbd>⌃</kbd><kbd>⌥</kbd><kbd>O</kbd>, <kbd>⌃</kbd><kbd>⌥</kbd><kbd>T</kbd>. In the mini window <kbd>⌘</kbd><kbd>C</kbd>, <kbd>⌘</kbd><kbd>E</kbd> and <kbd>⌘</kbd><kbd>R</kbd> stand for Ctrl+C, Ctrl+E and Ctrl+R.
 
 ---
 
@@ -155,6 +183,8 @@ cargo build --release -p deepl-rust
 .\target\release\deepl-rust.exe --selftest "$env:TEMP\deepl-rust-selftest"
 .\target\release\deepl-rust.exe --bench "$env:TEMP\deepl-rust-bench"
 ```
+
+On a Mac (Xcode command line tools and Rust): `cargo clippy` and `cargo test -p deepl-rust-core` as above, and `bash packaging/macos/build-app.sh 0.0.0` for the universal `.app` and `.dmg` in `dist/macos`. The platform seam and what the Mac build has and has not been checked on are in [`docs/MACOS_PORT.md`](docs/MACOS_PORT.md).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate map, Win32/GPUI architecture, and motion system details.
 

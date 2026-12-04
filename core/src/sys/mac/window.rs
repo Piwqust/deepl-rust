@@ -187,16 +187,14 @@ pub fn cursor() -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
-/// The DeepL Rust window that has the keyboard, or none (null) when another app has it.
+/// The DeepL Rust window that has the keyboard, or none (null) when another app has it. Asked of
+/// each window, because a non-activating panel can hold the keys while the app is not active.
 pub fn foreground() -> HWND {
     let Some(mtm) = MainThreadMarker::new() else { return std::ptr::null_mut() };
-    let Some(key) = NSApplication::sharedApplication(mtm).keyWindow() else { return std::ptr::null_mut() };
     let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for view in known {
-        if let Some(w) = ns_window(view as HWND, mtm) {
-            if Retained::as_ptr(&w) == Retained::as_ptr(&key) {
-                return view as HWND;
-            }
+        if ns_window(view as HWND, mtm).is_some_and(|w| w.isKeyWindow()) {
+            return view as HWND;
         }
     }
     std::ptr::null_mut()
