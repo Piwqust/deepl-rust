@@ -41,6 +41,12 @@ impl Store {
         home.join("Library").join("Application Support").join("DeepLRust")
     }
 
+    /// `$XDG_DATA_HOME/deepl-rust` (by default `~/.local/share/deepl-rust`).
+    #[cfg(target_os = "linux")]
+    pub fn default_dir() -> PathBuf {
+        crate::sys::linux::seal::data_dir()
+    }
+
     pub fn dir(&self) -> &PathBuf {
         &self.dir
     }
@@ -157,6 +163,17 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
         crate::sys::mac::keychain::seal(data)
     } else {
         crate::sys::mac::keychain::open(data)
+    }
+}
+
+/// Linux: the files are sealed with a key from the Secret Service (or a private key file)
+/// instead of DPAPI (`sys::linux::seal`).
+#[cfg(target_os = "linux")]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    if protect {
+        crate::sys::linux::seal::seal(data)
+    } else {
+        crate::sys::linux::seal::unseal(data)
     }
 }
 

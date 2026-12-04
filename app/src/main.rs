@@ -46,6 +46,10 @@ fn fail(store: &Store, message: &str) {
 }
 
 fn main() {
+    // Before any thread starts: on a Wayland desktop the windows go through XWayland, where the
+    // app can place, hide and focus them (core/src/sys/linux/session.rs).
+    #[cfg(target_os = "linux")]
+    deepl_rust_core::sys::linux::session::prepare();
     let args: Vec<String> = std::env::args().collect();
     // The self-test and the bench photograph windows with Win32 calls: Windows only.
     #[cfg(windows)]
@@ -66,6 +70,16 @@ fn main() {
     }
     if args.iter().any(|a| a == "--quit") {
         hook::signal_quit();
+        return;
+    }
+    // Linux: --shortcut translate|write|replace|screen, for a shortcut of the desktop's own where
+    // no portal binds one (README, Linux).
+    #[cfg(target_os = "linux")]
+    if let Some(command) = args.windows(2).find(|pair| pair[0] == "--shortcut").map(|pair| pair[1].clone()) {
+        if !hook::signal_command(&command) {
+            eprintln!("DeepL Rust is not running");
+            std::process::exit(1);
+        }
         return;
     }
     // Windows' Installed apps entry; a Mac app goes to the Bin instead.
@@ -376,6 +390,9 @@ fn open_windows(with_main: bool, cx: &mut App) -> Result<(), String> {
     let _ = quick_handle.update(cx, |_, window, _| window.set_window_title("DeepL Rust"));
     type Hwnd = platform::HWND;
     let quick_hwnd = quick.read(cx).hwnd;
+    // GPUI's Linux backend maps every new window whatever `show` says; this one waits hidden.
+    #[cfg(target_os = "linux")]
+    win::hide(quick_hwnd as Hwnd);
     hub::later(cx, move || {
         win::round_corners(quick_hwnd as Hwnd);
         #[cfg(windows)]
@@ -419,6 +436,9 @@ pub fn create_main(cx: &mut App) -> Result<(), String> {
             false
         });
     });
+    // GPUI's Linux backend maps every new window; `MainView::open` shows this one where it goes.
+    #[cfg(target_os = "linux")]
+    win::hide(main.read(cx).hwnd_value() as platform::HWND);
     #[cfg(windows)]
     if offscreen {
         type Hwnd = platform::HWND;
