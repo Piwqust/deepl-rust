@@ -8,6 +8,102 @@ pub use windows_sys::Win32::Foundation::{HWND, RECT};
 #[cfg(not(windows))]
 pub use deepl_rust_core::sys::neutral::{HWND, RECT};
 
+/// The modifier of the copy gesture as the key caps show it.
+#[cfg(not(target_os = "macos"))]
+pub const COPY_MODIFIER: &str = "Ctrl";
+#[cfg(target_os = "macos")]
+pub const COPY_MODIFIER: &str = "⌘";
+
+/// The interface font: the system's own.
+#[cfg(not(target_os = "macos"))]
+pub const UI_FONT: &str = "Segoe UI";
+#[cfg(target_os = "macos")]
+pub const UI_FONT: &str = ".SystemUIFont";
+
+/// Where the main window's title bar content starts: after the traffic lights on macOS.
+#[cfg(not(target_os = "macos"))]
+pub const TITLE_BAR_START: f32 = 8.;
+#[cfg(target_os = "macos")]
+pub const TITLE_BAR_START: f32 = 84.;
+
+/// The main window's title bar options: the Kit's own, with the traffic lights centred in the
+/// 48 px bar on macOS.
+pub fn main_titlebar() -> Option<gpui_kit::TitlebarOptions> {
+    let options = gpui_kit::component::TitleBar::window_options().titlebar;
+    #[cfg(target_os = "macos")]
+    let options = options.map(|o| gpui_kit::TitlebarOptions {
+        traffic_light_position: Some(gpui_kit::point(gpui_kit::px(18.), gpui_kit::px(17.))),
+        ..o
+    });
+    options
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn app_menus(_cx: &mut gpui_kit::App) {}
+
+#[cfg(target_os = "macos")]
+gpui_kit::actions!(app_menu, [AboutApp, OpenSettings, HideApp, HideOthers, ShowAll, QuitApp, CloseWindow, Minimize]);
+
+/// The Mac menu bar while the main window is in front (the app has no Dock icon otherwise), its
+/// Cmd shortcuts.
+#[cfg(target_os = "macos")]
+pub fn app_menus(cx: &mut gpui_kit::App) {
+    use deepl_rust_core::i18n;
+    use deepl_rust_core::sys::hook::{SysEvent, TrayCommand};
+    use gpui_kit::{KeyBinding, Menu, MenuItem};
+
+    fn tray(command: TrayCommand, cx: &mut gpui_kit::App) {
+        crate::hub::dispatch(crate::hub::Msg::Sys(SysEvent::Tray(command)), cx);
+    }
+    cx.on_action(|_: &AboutApp, cx| crate::hub::open_settings(6, cx));
+    cx.on_action(|_: &OpenSettings, cx| tray(TrayCommand::Settings, cx));
+    cx.on_action(|_: &QuitApp, cx| tray(TrayCommand::Quit, cx));
+    cx.on_action(|_: &HideApp, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &CloseWindow, cx| {
+        crate::hub::with_main(cx, |view, _, cx| view.close_requested(cx));
+    });
+    cx.on_action(|_: &Minimize, cx| {
+        crate::hub::with_main(cx, |_, window, _| window.minimize_window());
+    });
+    cx.bind_keys([
+        KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("cmd-q", QuitApp, None),
+        KeyBinding::new("cmd-h", HideApp, None),
+        KeyBinding::new("alt-cmd-h", HideOthers, None),
+        KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-m", Minimize, None),
+    ]);
+    cx.set_menus([
+        Menu::new("DeepL Rust").items([
+            MenuItem::action(i18n::tr("settings.about"), AboutApp),
+            MenuItem::separator(),
+            MenuItem::action(i18n::tr("menu.settings"), OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action(i18n::tr("mac.hide"), HideApp),
+            MenuItem::action(i18n::tr("mac.hide_others"), HideOthers),
+            MenuItem::action(i18n::tr("mac.show_all"), ShowAll),
+            MenuItem::separator(),
+            MenuItem::action(i18n::tr("btn.quit"), QuitApp),
+        ]),
+        Menu::new(i18n::tr("mac.window")).items([
+            MenuItem::action(i18n::tr("mac.minimize"), Minimize),
+            MenuItem::action(i18n::tr("mac.close"), CloseWindow),
+        ]),
+    ]);
+}
+
+/// A second launch from Finder or Launchpad while DeepL Rust runs brings up the main window.
+#[cfg(target_os = "macos")]
+pub fn on_reopen(app: &gpui_kit::Application) {
+    use deepl_rust_core::sys::hook::{SysEvent, TrayCommand};
+    app.on_reopen(|cx| crate::hub::dispatch(crate::hub::Msg::Sys(SysEvent::Tray(TrayCommand::Open)), cx));
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn on_reopen(_app: &gpui_kit::Application) {}
+
 /// A modal error box for a start that cannot go on.
 #[cfg(windows)]
 pub fn error_box(message: &str) {
@@ -150,5 +246,24 @@ pub fn pick<V: 'static>(
             })
             .detach();
         }
+    }
+}
+
+/// Starts DeepL Rust again and quits this copy: macOS applies a new Input Monitoring or Screen
+/// Recording grant only to a fresh process. Inside the app bundle the new copy starts through
+/// LaunchServices, so macOS sees DeepL Rust itself rather than a child process.
+#[cfg(target_os = "macos")]
+pub fn restart(cx: &mut gpui_kit::App) {
+    use std::process::Command;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let pid = std::process::id().to_string();
+    let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
+    let started = match bundle {
+        Some(app) => Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", "--wait-pid", &pid]).spawn(),
+        None => Command::new(&exe).args(["--wait-pid", &pid]).spawn(),
+    };
+    match started {
+        Ok(_) => crate::hub::quit(cx),
+        Err(e) => crate::hub::hub(cx).store.log(&format!("restart failed: {e}")),
     }
 }

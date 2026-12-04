@@ -395,9 +395,9 @@ mod tests {
 
     #[test]
     fn output_names() {
-        assert_eq!(output_path(Path::new("C:\\nowhere-deepl-rust\\report.docx"), "DE", None),
-            Path::new("C:\\nowhere-deepl-rust\\report (DE).docx"));
-        assert_eq!(output_path(Path::new("C:\\nowhere-deepl-rust\\README"), "RU", Some(Path::new("C:\\nowhere-deepl-rust"))),
-            Path::new("C:\\nowhere-deepl-rust\\README (RU)"));
+        // Joined rather than spelled out, so the test reads the same with Windows and Unix separators.
+        let dir = Path::new("nowhere-deepl-rust").join("sub");
+        assert_eq!(output_path(&dir.join("report.docx"), "DE", None), dir.join("report (DE).docx"));
+        assert_eq!(output_path(&dir.join("README"), "RU", Some(&dir)), dir.join("README (RU)"));
     }
 }

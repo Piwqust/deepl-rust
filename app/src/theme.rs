@@ -161,7 +161,7 @@ pub fn apply(dark: bool, font_size: f32, look: Look, cx: &mut App) {
     cx.set_global(p);
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     Theme::update(cx, |t| {
-        t.font_family = "Segoe UI".into();
+        t.font_family = crate::platform::UI_FONT.into();
         t.font_size = px(font_size);
         t.radius = px(8.);
         t.radius_lg = px(12.);
