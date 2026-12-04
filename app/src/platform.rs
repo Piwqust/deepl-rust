@@ -145,6 +145,19 @@ pub fn error_box(message: &str) {
     }
 }
 
+/// A modal error box for a start that cannot go on: zenity (GNOME) or kdialog (KDE) where
+/// installed, else the terminal it was started from.
+#[cfg(target_os = "linux")]
+pub fn error_box(message: &str) {
+    use std::process::{Command, Stdio};
+    let tools = [("zenity", vec!["--error", "--title=DeepL Rust", "--no-markup", "--text", message]),
+        ("kdialog", vec!["--title", "DeepL Rust", "--error", message])];
+    let shown = tools.into_iter().any(|(program, args)| Command::new(program).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.code().is_some()));
+    if !shown {
+        eprintln!("DeepL Rust: {message}");
+    }
+}
+
 /// A modal error box for a start that cannot go on (an `NSAlert`).
 #[cfg(target_os = "macos")]
 pub fn error_box(message: &str) {
@@ -172,7 +185,9 @@ pub enum Pick {
 /// Windows: the system dialog runs at once and `then` is called before this returns. macOS: the
 /// panel opens through GPUI (an AppKit panel must not run as a nested modal loop inside a GPUI
 /// callback) and `then` runs when the owner has chosen.
-#[cfg(windows)]
+// Windows and Linux: the dialog runs at once (on Linux the FileChooser portal, else zenity or
+// kdialog; see sys::shell).
+#[cfg(not(target_os = "macos"))]
 pub fn pick<V: 'static>(
     kind: Pick,
     owner: isize,
@@ -194,7 +209,7 @@ pub fn pick<V: 'static>(
 }
 
 /// `pick` for a continuation that needs the window too.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 pub fn pick_in<V: 'static>(
     kind: Pick,
     owner: isize,

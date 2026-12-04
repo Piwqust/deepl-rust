@@ -33,7 +33,8 @@ fn parse_bundle(raw: &str) -> Bundle {
 }
 
 static BUNDLES: LazyLock<HashMap<&'static str, Bundle>> = LazyLock::new(|| {
-    HashMap::from([
+    #[allow(unused_mut)]
+    let mut bundles = HashMap::from([
         ("en", parse_bundle(include_str!("../locales/en.json"))),
         ("de", parse_bundle(include_str!("../locales/de.json"))),
         ("es", parse_bundle(include_str!("../locales/es.json"))),
@@ -50,8 +51,37 @@ static BUNDLES: LazyLock<HashMap<&'static str, Bundle>> = LazyLock::new(|| {
         ("uk", parse_bundle(include_str!("../locales/uk.json"))),
         ("zh-Hans", parse_bundle(include_str!("../locales/zh-Hans.json"))),
         ("zh-Hant", parse_bundle(include_str!("../locales/zh-Hant.json"))),
-    ])
+    ]);
+    // Linux says what differs there: the tray, the proxy, the keyring, Tesseract.
+    #[cfg(target_os = "linux")]
+    for (code, raw) in LINUX {
+        if let Some(bundle) = bundles.get_mut(code) {
+            bundle.extend(parse_bundle(raw));
+        }
+    }
+    bundles
 });
+
+/// The Linux wording, over the shared bundles (`locales/linux`).
+#[cfg(any(target_os = "linux", test))]
+const LINUX: &[(&str, &str)] = &[
+    ("en", include_str!("../locales/linux/en.json")),
+    ("de", include_str!("../locales/linux/de.json")),
+    ("es", include_str!("../locales/linux/es.json")),
+    ("fr", include_str!("../locales/linux/fr.json")),
+    ("it", include_str!("../locales/linux/it.json")),
+    ("ja", include_str!("../locales/linux/ja.json")),
+    ("ko", include_str!("../locales/linux/ko.json")),
+    ("nl", include_str!("../locales/linux/nl.json")),
+    ("pl", include_str!("../locales/linux/pl.json")),
+    ("pt-BR", include_str!("../locales/linux/pt-BR.json")),
+    ("pt-PT", include_str!("../locales/linux/pt-PT.json")),
+    ("ru", include_str!("../locales/linux/ru.json")),
+    ("tr", include_str!("../locales/linux/tr.json")),
+    ("uk", include_str!("../locales/linux/uk.json")),
+    ("zh-Hans", include_str!("../locales/linux/zh-Hans.json")),
+    ("zh-Hant", include_str!("../locales/linux/zh-Hant.json")),
+];
 
 /// macOS wording: the keys whose text names Ctrl, Windows, the tray or DPAPI, said the Mac way
 /// (Cmd, macOS, the menu bar, the Keychain), plus the Mac-only texts (menus, permissions). A key
@@ -252,6 +282,20 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn linux_wording_has_identical_keys_in_every_language() {
+        let en = parse_bundle(LINUX[0].1);
+        assert_eq!(LINUX.len(), UI_LANGS.len());
+        for (code, raw) in LINUX {
+            let bundle = parse_bundle(raw);
+            let mut keys: Vec<&String> = bundle.keys().collect();
+            let mut expected: Vec<&String> = en.keys().collect();
+            keys.sort();
+            expected.sort();
+            assert_eq!(keys, expected, "linux/{code}.json");
         }
     }
 

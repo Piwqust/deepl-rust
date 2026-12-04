@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, macos-port]
+    branches: [main, macos-port, linux-port]
   pull_request:
 
 env:
@@ -69,3 +69,40 @@ jobs:
             smoke.png
             smoke-log.txt
             smoke-stdout.txt
+
+  # Linux: the sys/linux modules (docs/LINUX_PORT.md). Built on the oldest supported Ubuntu so
+  # the binary runs on its glibc and newer. The core tests run on a real X server (Xvfb): the
+  # gesture through XInput2, the key grab, the clipboard and window calls, and Tesseract OCR.
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev libx11-xcb-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev \
+            xvfb dbus dbus-x11 mesa-vulkan-drivers libgl1-mesa-dri libegl1 tesseract-ocr tesseract-ocr-eng \
+            dpkg-dev imagemagick
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy -p deepl-rust-core -p deepl-rust --all-targets -- -D warnings
+      - name: Tests (on Xvfb)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" cargo test -p deepl-rust-core -p deepl-rust
+      - name: Release build
+        run: cargo build --release -p deepl-rust
+      - name: Start and quit (on Xvfb)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" packaging/linux/smoke.sh target/release/deepl-rust
+      - name: Package
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGETOOL=$PWD/appimagetool packaging/linux/package.sh target/release/deepl-rust "$(cargo pkgid -p deepl-rust | sed 's/.*[#@]//')" x86_64 dist
+          dpkg-deb --info dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepl-rust-linux-x86_64
+          path: dist/*
