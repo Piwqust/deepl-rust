@@ -193,7 +193,9 @@ fn run(store: Store, mode: Mode) {
     let started = Instant::now();
     let offscreen = matches!(mode, Mode::SelfTest(_) | Mode::Bench(_));
     let with_main = matches!(mode, Mode::SelfTest(_));
-    application().with_assets(assets::Assets).run(move |cx| {
+    let app = application().with_assets(assets::Assets);
+    platform::on_reopen(&app);
+    app.run(move |cx| {
         let mark = |name: &'static str| (name, started.elapsed().as_secs_f64() * 1000.0);
         let mut marks = vec![mark("platform")];
         // One AppUserModelID for the windows, the Start menu shortcut and the toasts.
@@ -201,6 +203,7 @@ fn run(store: Store, mode: Mode) {
         cx.on_system_notification_response(hub::notification_response);
         gpui_kit::init(cx);
         quick::bind_keys(cx);
+        platform::app_menus(cx);
         marks.push(mark("kit_init"));
 
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
@@ -383,6 +386,7 @@ pub fn create_main(cx: &mut App) -> Result<(), String> {
         is_resizable: true,
         window_min_size: Some(size(px(820.), px(520.))),
         app_id: Some("DeepLRust".into()),
+        titlebar: platform::main_titlebar(),
         ..TitleBar::window_options()
     };
     let (main_handle, main) = gpui_kit::open_window(main_options, cx, |window, cx| cx.new(|cx| MainView::new(window, cx))).map_err(|e| e.to_string())?;

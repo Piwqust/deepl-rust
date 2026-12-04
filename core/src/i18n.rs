@@ -53,6 +53,34 @@ static BUNDLES: LazyLock<HashMap<&'static str, Bundle>> = LazyLock::new(|| {
     ])
 });
 
+/// macOS wording: the keys whose text names Ctrl, Windows, the tray or DPAPI, said the Mac way
+/// (Cmd, macOS, the menu bar, the Keychain), plus the Mac-only texts (menus, permissions). A key
+/// found here wins over the same key in the main bundle of the same language.
+#[cfg(any(target_os = "macos", test))]
+fn mac_bundles() -> HashMap<&'static str, Bundle> {
+    HashMap::from([
+        ("en", parse_bundle(include_str!("../locales/macos/en.json"))),
+        ("de", parse_bundle(include_str!("../locales/macos/de.json"))),
+        ("es", parse_bundle(include_str!("../locales/macos/es.json"))),
+        ("fr", parse_bundle(include_str!("../locales/macos/fr.json"))),
+        ("it", parse_bundle(include_str!("../locales/macos/it.json"))),
+        ("ja", parse_bundle(include_str!("../locales/macos/ja.json"))),
+        ("ko", parse_bundle(include_str!("../locales/macos/ko.json"))),
+        ("nl", parse_bundle(include_str!("../locales/macos/nl.json"))),
+        ("pl", parse_bundle(include_str!("../locales/macos/pl.json"))),
+        ("pt-BR", parse_bundle(include_str!("../locales/macos/pt-BR.json"))),
+        ("pt-PT", parse_bundle(include_str!("../locales/macos/pt-PT.json"))),
+        ("ru", parse_bundle(include_str!("../locales/macos/ru.json"))),
+        ("tr", parse_bundle(include_str!("../locales/macos/tr.json"))),
+        ("uk", parse_bundle(include_str!("../locales/macos/uk.json"))),
+        ("zh-Hans", parse_bundle(include_str!("../locales/macos/zh-Hans.json"))),
+        ("zh-Hant", parse_bundle(include_str!("../locales/macos/zh-Hant.json"))),
+    ])
+}
+
+#[cfg(target_os = "macos")]
+static MAC_BUNDLES: LazyLock<HashMap<&'static str, Bundle>> = LazyLock::new(mac_bundles);
+
 static CURRENT: LazyLock<RwLock<&'static str>> = LazyLock::new(|| RwLock::new("en"));
 
 /// Canonicalizes a language tag (e.g. `"pt_br"`, `"zh-CN"`, `"EN-US"`) to one of `UI_LANGS`.
@@ -108,6 +136,14 @@ pub fn tr(key: &str) -> String {
 /// Returns `Some(text)` if `key` exists in the active bundle or the English fallback bundle.
 pub fn tr_opt(key: &str) -> Option<String> {
     let code = current_code();
+    #[cfg(target_os = "macos")]
+    {
+        let mac = MAC_BUNDLES.get(code).and_then(|b| b.get(key));
+        let shared = BUNDLES.get(code).and_then(|b| b.get(key));
+        if let Some(text) = mac.or(shared).or_else(|| MAC_BUNDLES.get("en").and_then(|b| b.get(key))) {
+            return Some(text.clone());
+        }
+    }
     BUNDLES
         .get(code)
         .and_then(|b| b.get(key))
@@ -192,6 +228,30 @@ mod tests {
             let mut extra: Vec<&String> = bundle.keys().filter(|k| !en.contains_key(*k)).collect();
             extra.sort();
             assert!(extra.is_empty(), "{code} extra keys: {extra:?}");
+        }
+    }
+
+    #[test]
+    fn mac_locale_files_have_identical_keys() {
+        let mac = mac_bundles();
+        let en = mac.get("en").expect("mac en bundle");
+        for (code, _) in UI_LANGS {
+            let bundle = mac.get(code).unwrap_or_else(|| panic!("missing mac bundle {code}"));
+            let mut keys: Vec<&String> = bundle.keys().collect();
+            let mut want: Vec<&String> = en.keys().collect();
+            keys.sort();
+            want.sort();
+            assert_eq!(keys, want, "macos/{code}.json keys differ from macos/en.json");
+            for (key, text) in bundle {
+                assert!(!text.trim().is_empty(), "macos/{code}.json: {key} is empty");
+                let shared = BUNDLES.get(code).and_then(|b| b.get(key));
+                // A reworded shared text keeps its placeholders.
+                if let Some(shared) = shared {
+                    for mark in ["{0}", "{1}"] {
+                        assert_eq!(shared.contains(mark), text.contains(mark), "macos/{code}.json: {key} placeholders");
+                    }
+                }
+            }
         }
     }
 

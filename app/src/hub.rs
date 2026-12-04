@@ -131,6 +131,9 @@ pub enum UpdateState {
     Downloading(String),
     /// Installed on disk; runs after the restart.
     Ready(String),
+    /// A newer release exists; macOS shows it with a link instead of installing it.
+    #[cfg_attr(windows, allow(dead_code))]
+    Available(String),
     Current,
     Failed(String),
 }
@@ -650,6 +653,14 @@ pub fn check_for_update(cx: &mut App) {
             }
         };
         let version = release.version.clone();
+        // A Mac build replaces itself only through a new .dmg from the releases page.
+        if cfg!(not(windows)) {
+            cx.update(|cx| {
+                hub(cx).store.log(&format!("update {version}: available"));
+                set_update(UpdateState::Available(version), cx);
+            });
+            return;
+        }
         cx.update(|cx| {
             hub(cx).store.log(&format!("update {version}: downloading"));
             set_update(UpdateState::Downloading(version.clone()), cx);

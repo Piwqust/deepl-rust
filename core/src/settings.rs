@@ -22,6 +22,7 @@ impl Hotkey {
     }
 
     /// "Ctrl + Alt + W", as DeepL writes shortcuts.
+    #[cfg(not(target_os = "macos"))]
     pub fn label(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         if self.mods & 2 != 0 {
@@ -38,6 +39,20 @@ impl Hotkey {
         }
         parts.push(key_name(self.vk));
         parts.join(" + ")
+    }
+
+    /// "⌃⌥W", as macOS writes shortcuts: Control, Option, Shift, Command, then the key. The Win
+    /// flag of the settings file stands for Command.
+    #[cfg(target_os = "macos")]
+    pub fn label(&self) -> String {
+        let mut label = String::new();
+        for (flag, glyph) in [(2, '⌃'), (1, '⌥'), (4, '⇧'), (8, '⌘')] {
+            if self.mods & flag != 0 {
+                label.push(glyph);
+            }
+        }
+        label.push_str(&key_name(self.vk));
+        label
     }
 
     /// From what the shortcut field reports: the key's text and the modifiers held.

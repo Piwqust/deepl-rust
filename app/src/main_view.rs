@@ -60,8 +60,15 @@ fn section_defs() -> Vec<(&'static str, String)> {
         ("shield", i18n::tr("settings.advanced")),
         ("user", i18n::tr("settings.account")),
         ("info", i18n::tr("settings.about")),
+        // macOS asks the owner for three permissions the Windows app never needs.
+        #[cfg(target_os = "macos")]
+        ("check", i18n::tr("settings.permissions")),
     ]
 }
+
+/// The settings section of the Mac's permissions, last in the list but shown second.
+#[cfg(target_os = "macos")]
+pub const PERMISSIONS_SECTION: usize = 7;
 
 fn formality_items() -> Vec<(&'static str, String)> {
     vec![
@@ -1202,7 +1209,7 @@ impl MainView {
         let menu_tip = i18n::tr("menu.tooltip");
         let settings_tip = i18n::tr("menu.settings");
         let account_tip = i18n::tr("menu.account");
-        TitleBar::new().h(px(48.)).pl(px(8.)).child(
+        TitleBar::new().h(px(48.)).pl(px(platform::TITLE_BAR_START)).child(
             h_flex()
                 .h_full()
                 .w_full()
@@ -1354,7 +1361,7 @@ impl MainView {
                         .text_size(px(16.))
                         .text_color(p.placeholder)
                         .child(i18n::tr("tr.hint_or_press"))
-                        .child(webkey("Ctrl", p))
+                        .child(webkey(platform::COPY_MODIFIER, p))
                         .child("+")
                         .child(webkey("C", p))
                         .child("+")
@@ -2000,9 +2007,14 @@ impl MainView {
 
     fn settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
-        let nav = section_defs()
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut defs: Vec<(usize, (&'static str, String))> = section_defs().into_iter().enumerate().collect();
+        #[cfg(target_os = "macos")]
+        if let Some(permissions) = defs.pop() {
+            defs.insert(1, permissions);
+        }
+        let nav = defs
             .into_iter()
-            .enumerate()
             .map(|(i, (icon, label))| {
                 let on = self.section == i;
                 let ink = if on { p.active_text } else { p.text };
@@ -2037,6 +2049,8 @@ impl MainView {
             3 => self.looks(cx).into_any_element(),
             4 => self.advanced(cx).into_any_element(),
             5 => self.account(cx).into_any_element(),
+            #[cfg(target_os = "macos")]
+            PERMISSIONS_SECTION => self.permissions(cx).into_any_element(),
             _ => self.about(cx).into_any_element(),
         };
         h_flex()
@@ -2063,6 +2077,42 @@ impl MainView {
             set(&mut hub_mut(cx).settings, *checked);
             this.changed(cx);
         }))
+    }
+
+    /// Input Monitoring, Accessibility and Screen Recording: what each is for, whether macOS
+    /// allows it now, and a button to its pane in System Settings. The page reads the state each
+    /// time it is drawn, so it is current when the owner comes back from System Settings.
+    #[cfg(target_os = "macos")]
+    fn permissions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use deepl_rust_core::sys::mac::permissions::{Permission, ALL};
+        let p = pal(cx);
+        let rows = ALL
+            .iter()
+            .map(|permission| {
+                let permission: Permission = *permission;
+                let key = permission.key();
+                let granted = permission.granted();
+                let state = i18n::tr(if granted { "perm.granted" } else { "perm.missing" });
+                let about = format!("{} {}", i18n::tr(&format!("perm.{key}_desc")), state);
+                let control = button(SharedString::from(format!("perm-{key}")), i18n::tr("perm.open"))
+                    .icon(ico(if granted { "check" } else { "open" }))
+                    .when(!granted, |b| b.primary())
+                    .on_click(move |_, _, _| permission.open_settings());
+                setting_row(&i18n::tr(&format!("perm.{key}")), &about, control, p).into_any_element()
+            })
+            .collect::<Vec<_>>();
+        v_flex()
+            .gap(px(16.))
+            .child(div().text_size(px(14.)).text_color(p.muted).child(i18n::tr("perm.intro")))
+            .child(section(&i18n::tr("settings.permissions"), rows, p))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(button("perm-refresh", i18n::tr("perm.refresh")).icon(ico("refresh")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.notify())))
+                    .child(button("perm-restart", i18n::tr("perm.restart")).icon(ico("retry")).on_click(|_, _, cx| platform::restart(cx))),
+            )
+            .child(div().text_size(px(13.)).text_color(p.muted).child(i18n::tr("perm.restart_note")))
     }
 
     fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2175,7 +2225,7 @@ impl MainView {
         let p = pal(cx);
         let s = hub(cx).settings.clone();
         let rows = vec![
-            setting_row(&i18n::tr("sc.translate"), &i18n::tr("sc.translate_desc"), keys(&["Ctrl", "C", "C"]), p).into_any_element(),
+            setting_row(&i18n::tr("sc.translate"), &i18n::tr("sc.translate_desc"), keys(&[platform::COPY_MODIFIER, "C", "C"]), p).into_any_element(),
             self.shortcut_row(1, &i18n::tr("sc.write"), &i18n::tr("sc.write_desc"), s.write_hotkey, DEFAULT_WRITE_HOTKEY, cx),
             self.shortcut_row(2, &i18n::tr("sc.screen"), &i18n::tr("sc.screen_desc"), s.screen_hotkey, DEFAULT_SCREEN_HOTKEY, cx),
             self.shortcut_row(3, &i18n::tr("sc.replace"), &i18n::tr("sc.replace_desc"), s.replace_hotkey, DEFAULT_REPLACE_HOTKEY, cx),
@@ -2648,6 +2698,8 @@ impl MainView {
                     p,
                 )
                 .into_any_element(),
+                // WARP is Windows' software renderer; macOS always draws with Metal.
+                #[cfg(windows)]
                 setting_row(
                     &i18n::tr("look.renderer"),
                     &i18n::tr("look.renderer_desc"),
@@ -2817,6 +2869,7 @@ impl MainView {
             UpdateState::Checking => i18n::tr("upd.checking"),
             UpdateState::Downloading(v) => i18n::fmt1("upd.downloading", v),
             UpdateState::Ready(v) => i18n::fmt1("upd.ready", v),
+            UpdateState::Available(v) => i18n::fmt1("upd.available", v),
             UpdateState::Current => i18n::tr("upd.none"),
             UpdateState::Failed(e) => i18n::fmt1("upd.err", e),
         };
