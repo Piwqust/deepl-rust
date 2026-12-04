@@ -22,7 +22,14 @@ if (-not $NoBuild) {
 }
 
 # Ask any running copy to quit the way its tray menu would (tray icon removed, history saved).
-$running = Get-CimInstance Win32_Process -Filter "Name = 'deepl-rust.exe'"
+#   WMI is sometimes unavailable (a broken repository, a restricted shell): Get-Process then.
+try {
+    $running = Get-CimInstance Win32_Process -Filter "Name = 'deepl-rust.exe'" -ErrorAction Stop |
+        ForEach-Object { [pscustomobject]@{ ExecutablePath = $_.ExecutablePath } }
+} catch {
+    $running = Get-Process -Name 'deepl-rust' -ErrorAction SilentlyContinue |
+        ForEach-Object { [pscustomobject]@{ ExecutablePath = $_.Path } }
+}
 if ($running) {
     $quitter = ($running | Select-Object -First 1).ExecutablePath
     if (-not $quitter) { $quitter = $built }
