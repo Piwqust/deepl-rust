@@ -59,14 +59,39 @@ pub struct Pal {
     pub toast: Hsla,
     pub change: Hsla,
     pub change_soft: Hsla,
+    /// `window` without Mica's transparency: the mini window, which has no backdrop.
+    pub solid_window: Hsla,
+}
+
+/// What Windows adds to the palette: the owner's accent shades and the Mica backdrop.
+#[derive(Clone, Copy, Default)]
+pub struct Look {
+    /// `[light3, light2, light1, accent, dark1, dark2, dark3]` as 0xRRGGBB, from Windows.
+    pub accent: Option<[u32; 7]>,
+    pub mica: bool,
+}
+
+/// `0xRRGGBB` with an alpha byte.
+fn with_alpha(hex: u32, alpha: u32) -> Hsla {
+    ca(hex << 8 | (alpha & 0xff))
+}
+
+/// Black or white text, whichever reads better on `hex`.
+fn text_on(hex: u32) -> Hsla {
+    let channel = |shift: u32| {
+        let v = ((hex >> shift) & 0xff) as f32 / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    let luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+    if luminance > 0.4 { c(0x000000) } else { c(0xffffff) }
 }
 
 impl Global for Pal {}
 
 impl Pal {
-    pub fn new(dark: bool) -> Pal {
+    pub fn new(dark: bool, look: Look) -> Pal {
         let pick = |light: u32, dark_value: u32| if dark { c(dark_value) } else { c(light) };
-        Pal {
+        let mut p = Pal {
             dark,
             app: pick(0xfafafa, 0x141416),
             page: pick(0xffffff, 0x1c1c20),
@@ -101,7 +126,28 @@ impl Pal {
             toast: pick(0x1f1f24, 0x2c2c34),
             change: pick(0x0d8a5f, 0x3dd9a4),
             change_soft: if dark { ca(0x3dd9a426) } else { ca(0x9cf7d166) },
+            solid_window: pick(0xf5f5f7, 0x141416),
+        };
+        // Windows 11 uses the darker shades on light backgrounds and the lighter ones on dark.
+        if let Some(shades) = look.accent {
+            let (accent, hover, pressed) = if dark { (shades[1], shades[0], shades[2]) } else { (shades[4], shades[5], shades[6]) };
+            p.accent = c(accent);
+            p.accent_hover = c(hover);
+            p.accent_pressed = c(pressed);
+            p.on_accent = text_on(accent);
+            p.active = with_alpha(accent, if dark { 0x33 } else { 0x1f });
+            p.active_text = c(if dark { shades[0] } else { shades[5] });
         }
+        // Mica: the window's own areas let the backdrop through; cards, menus and fields stay solid.
+        if look.mica {
+            let clear = ca(0x00000000);
+            p.app = clear;
+            p.window = clear;
+            p.page = if dark { with_alpha(0x1c1c20, 0x80) } else { with_alpha(0xffffff, 0xb3) };
+            p.bar = if dark { with_alpha(0x19191d, 0x66) } else { with_alpha(0xf6f6f8, 0x99) };
+            p.dropbox = if dark { with_alpha(0x18181c, 0x66) } else { with_alpha(0xf6f6f8, 0x99) };
+        }
+        p
     }
 }
 
@@ -110,8 +156,8 @@ pub fn pal(cx: &App) -> Pal {
 }
 
 /// Puts the Rust Terracotta + Warm Stone palette on GPUI Kit and redraws every window.
-pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
-    let p = Pal::new(dark);
+pub fn apply(dark: bool, font_size: f32, look: Look, cx: &mut App) {
+    let p = Pal::new(dark, look);
     cx.set_global(p);
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     Theme::update(cx, |t| {
@@ -126,7 +172,7 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
         t.input = p.basic_border;
         t.ring = p.accent;
         t.caret = p.text;
-        t.muted = p.window;
+        t.muted = p.solid_window;
         t.muted_foreground = p.muted;
         t.primary = p.accent;
         t.primary_hover = p.accent_hover;
@@ -155,8 +201,16 @@ pub fn apply(dark: bool, font_size: f32, cx: &mut App) {
         t.list_hover = p.basic_hover;
         t.list_active = p.active;
         t.list_active_border = p.accent;
-        t.selection = if dark { ca(0xf0644959) } else { ca(0xd6402633) };
-        t.link = if dark { c(0xff8c75) } else { p.accent };
+        t.selection = match look.accent {
+            Some(shades) => with_alpha(if dark { shades[1] } else { shades[4] }, if dark { 0x59 } else { 0x33 }),
+            None if dark => ca(0xf0644959),
+            None => ca(0xd6402633),
+        };
+        t.link = match look.accent {
+            Some(shades) => c(if dark { shades[0] } else { shades[5] }),
+            None if dark => c(0xff8c75),
+            None => p.accent,
+        };
         t.danger = c(0xc42b1c);
         t.danger_active = c(0x9b2316);
         t.danger_foreground = c(0xffffff);

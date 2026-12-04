@@ -19,7 +19,7 @@ use deepl_rust_core::{i18n, lang, update};
 use deepl_rust_core::settings::Settings;
 use deepl_rust_core::store::Store;
 use deepl_rust_core::sys::hook::{self, Gesture, SysEvent, TrayCommand, Trigger};
-use deepl_rust_core::sys::{capture, clip, install, ocr, shell, window as win};
+use deepl_rust_core::sys::{capture, clip, install, look, ocr, shell, window as win};
 use deepl_rust_core::worker::{Event, Job, Worker};
 
 use crate::main_view::MainView;
@@ -118,6 +118,8 @@ pub struct Hub {
     /// Self-test: windows stay off screen and never take the focus.
     pub offscreen: bool,
     pub dark: bool,
+    /// Files handed over by File Explorer, waiting to be opened as one batch.
+    pub pending_files: Vec<PathBuf>,
     save_history: Option<Task<()>>,
     pub update: UpdateState,
     update_task: Option<Task<()>>,
@@ -158,6 +160,7 @@ impl Hub {
             draft: None,
             offscreen,
             dark: false,
+            pending_files: Vec::new(),
             save_history: None,
             update: UpdateState::Idle,
             update_task: None,
@@ -364,7 +367,7 @@ pub fn set_ui_language(code: &str, cx: &mut App) {
     }
     push_hook_config(cx);
     let label = i18n::tr("shell.translate_with");
-    std::thread::spawn(move || install::relabel_explorer_menu(&label));
+    std::thread::spawn(move || install::relabel(&label));
     cx.defer(|cx| {
         with_quick(cx, |v, window, cx| v.language_changed(window, cx));
         with_main(cx, |v, window, cx| v.language_changed(window, cx));
@@ -383,8 +386,42 @@ pub fn apply_theme(cx: &mut App) {
         _ => win::system_dark(),
     };
     hub_mut(cx).dark = dark;
-    crate::theme::apply(dark, if size >= 18 { 15. } else if size <= 14 { 13. } else { 14. }, cx);
+    let look = current_look(cx);
+    look::set_menus_dark(dark);
+    crate::theme::apply(dark, if size >= 18 { 15. } else if size <= 14 { 13. } else { 14. }, look, cx);
+    let backdrop = main_backdrop(cx);
+    with_main(cx, move |_, window, _| window.set_background_appearance(backdrop));
     cx.refresh_windows();
+}
+
+/// The accent and Mica as the settings ask and this Windows allows.
+fn current_look(cx: &App) -> crate::theme::Look {
+    let s = &hub(cx).settings;
+    crate::theme::Look {
+        accent: if s.accent == "windows" { look::accent_palette() } else { None },
+        mica: s.mica && !hub(cx).offscreen && look::mica_supported(),
+    }
+}
+
+/// What DWM draws behind the main window.
+pub fn main_backdrop(cx: &App) -> WindowBackgroundAppearance {
+    if current_look(cx).mica { WindowBackgroundAppearance::MicaBackdrop } else { WindowBackgroundAppearance::Opaque }
+}
+
+/// Checks for EcoQoS a second later, once a hide or release has settled.
+pub fn efficiency_soon(cx: &App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+        cx.update(|cx| update_efficiency(cx));
+    })
+    .detach();
+}
+
+/// EcoQoS while nothing but the tray is there: no main window and the mini window hidden.
+pub fn update_efficiency(cx: &App) {
+    let h = hub(cx);
+    let quick_shown = h.quick.as_ref().is_some_and(|(_, quick)| quick.read(cx).is_shown());
+    look::set_efficiency(h.main.is_none() && !quick_shown && !h.offscreen);
 }
 
 /// Remembers a translation or a rewrite; the file is written a moment later.
@@ -505,10 +542,28 @@ pub fn release_main_now(cx: &mut App) {
     let _ = handle.update(cx, |_, window, _| window.remove_window());
     hub(cx).store.log("main window released");
     later(cx, deepl_rust_core::util::trim_memory);
+    efficiency_soon(cx);
 }
 
 pub fn open_main(page: usize, cx: &mut App) {
     cx.defer(move |cx| show_main(cx, move |v, window, cx| v.open(page, window, cx)));
+}
+
+/// Files from File Explorer arrive one start at a time (Explorer runs the command once per
+/// selected file); those that come within a moment of each other are opened as one batch.
+fn queue_files(files: Vec<PathBuf>, cx: &mut App) {
+    let first = hub(cx).pending_files.is_empty();
+    hub_mut(cx).pending_files.extend(files);
+    if first {
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            cx.update(|cx| {
+                let batch = std::mem::take(&mut hub_mut(cx).pending_files);
+                open_files(batch, cx);
+            });
+        })
+        .detach();
+    }
 }
 
 /// Files to translate, from File Explorer or a second start.
@@ -519,6 +574,9 @@ pub fn open_files(files: Vec<PathBuf>, cx: &mut App) {
 /// A Windows notification (toast) in the notification centre. Only for news that arrives while
 /// no DeepL Rust window is in front: inside the app the in-window toast says it.
 pub fn notify(tag: &str, title: String, body: String, actions: Vec<(String, String)>, cx: &App) {
+    if !hub(cx).settings.notifications || hub(cx).offscreen {
+        return;
+    }
     cx.show_system_notification(SystemNotification {
         tag: tag.to_string().into(),
         title: title.into(),
@@ -767,6 +825,10 @@ pub fn dispatch(msg: Msg, cx: &mut App) {
 }
 
 fn on_sys(event: SysEvent, cx: &mut App) {
+    // Anything from the keyboard or the tray may want a window at once: full speed first.
+    if !matches!(event, SysEvent::ColorsChanged | SysEvent::ClickOutside) {
+        look::set_efficiency(false);
+    }
     match event {
         SysEvent::FirstPress => {
             if hub(cx).signed_in {
@@ -776,7 +838,8 @@ fn on_sys(event: SysEvent, cx: &mut App) {
         SysEvent::Gesture(gesture) => with_quick(cx, |v, window, cx| v.on_gesture(gesture, window, cx)),
         SysEvent::ScreenShortcut => screen_capture(cx),
         SysEvent::ClickOutside => with_quick(cx, |v, _, cx| v.clicked_outside(cx)),
-        SysEvent::OpenFiles(files) => open_files(files, cx),
+        SysEvent::OpenFiles(files) => queue_files(files, cx),
+        SysEvent::ColorsChanged => apply_theme(cx),
         SysEvent::HotkeyTaken(label) => {
             hub(cx).store.log(&format!("shortcut {label} is taken by another program"));
             toast(&i18n::fmt1("toast.hotkey_taken", &label), cx);
@@ -793,6 +856,7 @@ fn on_sys(event: SysEvent, cx: &mut App) {
                 cx.refresh_windows();
             }
             TrayCommand::Settings => open_settings(0, cx),
+            TrayCommand::Write => open_main(1, cx),
             TrayCommand::Quit => quit(cx),
         },
     }

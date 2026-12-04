@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0 (2026-12-04)
+
+- **Jump list:** right-click DeepL Rust on the taskbar or in Start for *Translate clipboard*,
+  *Translate screen area*, *Write* and *Settings*. Each works whether or not DeepL Rust runs
+  (`deepl-rust.exe --action clipboard|screen|write|settings`), in the app language.
+- **Windows accent colour:** Settings → Appearance → *Accent colour* can follow the colour chosen
+  in Windows (buttons, the chosen tab, selections, links) and changes with it live.
+- **Mica background** (Windows 11 22H2 and later, off by default): Settings → Appearance →
+  *Mica background* puts Windows 11's translucent material behind the main window; cards, menus
+  and the mini window stay solid. Text in that window is smoothed in greyscale, as in other apps
+  with Mica.
+- **Dark tray menu:** the tray icon's menu follows the app's light or dark theme.
+- **Efficiency mode:** while only the tray icon is there (no main window, mini window hidden)
+  Windows runs DeepL Rust with EcoQoS; the first Ctrl+C, a shortcut or a tray click turns it off
+  before any window is shown.
+- **Windows notifications switch** in Settings → General.
+- **Explorer with many files:** selecting several files and choosing *Translate with DeepL Rust*
+  opens them as one batch; when DeepL Rust was not running, no file is lost while the first copy
+  starts.
+- The installed copy repairs its Start menu shortcut, Installed apps entry, Explorer entry and
+  jump list on start when one of them is missing or points elsewhere.
+- **Removed:** the one-time moves from the app's earlier names (Tolmach's folder and autostart,
+  CopyCopy's sign-in), unused since 0.3.
+
 ## 0.8.0 (2026-12-04)
 
 - **Installs itself like a Windows app:** the downloaded `deepl-rust.exe` copies itself into

@@ -3,6 +3,7 @@ pub mod clip;
 pub mod hook;
 pub mod install;
 pub mod keys;
+pub mod look;
 pub mod ocr;
 pub mod shell;
 pub mod window;

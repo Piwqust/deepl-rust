@@ -130,6 +130,12 @@ pub struct Settings {
     pub popup_fit: bool,
     /// Download and install new releases from GitHub on its own.
     pub auto_update: bool,
+    /// Windows notifications (toasts) for files finished in the background and for updates.
+    pub notifications: bool,
+    /// Windows 11's Mica material behind the main window.
+    pub mica: bool,
+    /// "deepl": DeepL Rust's own red; "windows": the accent colour chosen in Windows.
+    pub accent: String,
     pub history: bool,
     pub history_limit: usize,
     pub write_style: String,
@@ -186,6 +192,9 @@ impl Default for Settings {
             popup_hides_on_blur: true,
             popup_fit: true,
             auto_update: true,
+            notifications: true,
+            mica: false,
+            accent: "deepl".into(),
             history: true,
             history_limit: 500,
             write_style: "default".into(),

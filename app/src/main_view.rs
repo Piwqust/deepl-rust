@@ -2092,6 +2092,7 @@ impl MainView {
                     p,
                 )
                 .into_any_element(),
+                setting_row(&i18n::tr("set.notifications"), &i18n::tr("set.notifications_desc"), self.switch("notifications", s.notifications, cx, |s, v| s.notifications = v), p).into_any_element(),
                 setting_row(
                     &i18n::tr("set.explorer_menu"),
                     &i18n::tr("set.explorer_menu_desc"),
@@ -2610,6 +2611,7 @@ impl MainView {
         let s = hub(cx).settings.clone();
         let theme = match s.theme.as_str() { "light" => 1, "dark" => 2, _ => 0 };
         let font = if s.font_size <= 14 { 0 } else if s.font_size >= 18 { 2 } else { 1 };
+        let mica_supported = deepl_rust_core::sys::look::mica_supported();
         section(
             &i18n::tr("settings.appearance"),
             vec![
@@ -2626,6 +2628,32 @@ impl MainView {
                         .child(Radio::new("theme-system").label(i18n::tr("look.theme_system")))
                         .child(Radio::new("theme-light").label(i18n::tr("look.theme_light")))
                         .child(Radio::new("theme-dark").label(i18n::tr("look.theme_dark"))),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    &i18n::tr("look.accent"),
+                    &i18n::tr("look.accent_desc"),
+                    RadioGroup::vertical("accent")
+                        .selected_index(Some(if s.accent == "windows" { 1 } else { 0 }))
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            hub_mut(cx).settings.accent = if *index == 1 { "windows".into() } else { "deepl".into() };
+                            this.changed(cx);
+                            cx.defer(hub::apply_theme);
+                        }))
+                        .child(Radio::new("accent-deepl").label(i18n::tr("look.accent_deepl")))
+                        .child(Radio::new("accent-windows").label(i18n::tr("look.accent_windows"))),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    &i18n::tr("look.mica"),
+                    &i18n::tr(if mica_supported { "look.mica_desc" } else { "look.mica_unsupported" }),
+                    Switch::new("mica").checked(s.mica && mica_supported).disabled(!mica_supported).on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        hub_mut(cx).settings.mica = *checked;
+                        this.changed(cx);
+                        cx.defer(hub::apply_theme);
+                    })),
                     p,
                 )
                 .into_any_element(),
