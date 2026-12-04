@@ -127,6 +127,63 @@ On its first start the exe installs itself for your Windows user, with no admini
 
 ---
 
+## Linux
+
+DeepL Rust also runs on Linux (x86_64 and arm64), built from the same code as the Windows app. Download from the [**Latest Release**](https://github.com/Piwqust/deepl-rust/releases/latest):
+
+| File | For |
+|---|---|
+| `DeepL-Rust-<version>-linux-x86_64.AppImage` (or `-aarch64`) | Any distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, openSUSE Tumbleweed |
+| `deepl-rust_<version>_amd64.deb` (or `_arm64`) | Debian, Ubuntu, Linux Mint, Pop!_OS: adds DeepL Rust to the app menu |
+
+```bash
+# AppImage: make it executable and start it
+chmod +x DeepL-Rust-*-linux-x86_64.AppImage
+./DeepL-Rust-*-linux-x86_64.AppImage
+# without FUSE (some containers and minimal systems):
+./DeepL-Rust-*-linux-x86_64.AppImage --appimage-extract-and-run
+
+# .deb: install with its dependencies, remove with `sudo apt remove deepl-rust`
+sudo apt install ./deepl-rust_*_amd64.deb
+```
+
+**Setup**
+
+- **Tray icon.** KDE Plasma, Xfce, Cinnamon, MATE, LXQt and Budgie show it. **GNOME needs the AppIndicator extension** (preinstalled on Ubuntu as "Ubuntu AppIndicators"; elsewhere install `gnome-shell-extension-appindicator` and enable it in Extensions). Without a tray DeepL Rust still runs in the background: start it again to open its window.
+- **Text recognition** (screenshot and picture translation) uses Tesseract: `sudo apt install tesseract-ocr`, plus a package per language, for example `tesseract-ocr-deu` or `tesseract-ocr-rus`.
+- **Sign-in storage.** The key that encrypts your sign-in and history lives in the desktop's keyring (GNOME Keyring, KWallet, KeePassXC through the Secret Service). Without a keyring the key is a private file in `~/.local/share/deepl-rust`, readable only by your user.
+- **Updates.** DeepL Rust checks GitHub and shows "Version X available" on the About page; download the new AppImage or `.deb` from Releases. It never replaces itself on Linux.
+- **Files.** Settings, history and the log: `~/.local/share/deepl-rust`. "Launch at sign-in" writes `~/.config/autostart/io.github.piwqust.DeepLRust.desktop`.
+
+**X11 and Wayland**
+
+Wayland lets no program watch the keyboard, read another program's selection or type into it. So the Linux app is a little different there:
+
+| | X11 session | Wayland session (GNOME, KDE Plasma, ...) |
+|---|---|---|
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>+<kbd>C</kbd> | Works everywhere | Not available (it only sees keys typed into X11 apps) |
+| Translate the selection | <kbd>Ctrl</kbd>+<kbd>C</kbd>+<kbd>C</kbd> | Select text and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>: the selection, else the clipboard |
+| Shortcuts (Write, screenshot, replace) | Work as on Windows | Through the desktop's global-shortcuts service (GNOME 48+, KDE Plasma 5.27+, Hyprland): the desktop asks once and may pick other keys, which you change in its keyboard settings |
+| Desktops without that service (sway, older GNOME) | | Bind a shortcut in the desktop's own settings to `deepl-rust --shortcut translate` (or `write`, `screen`, `replace`) |
+| Mini window | Opens at the mouse | Opens at the mouse (DeepL Rust's windows run through XWayland) |
+| "Translate while writing" (replace in place) | Pastes the translation back | Pastes back into X11 apps; elsewhere the translation is left on the clipboard |
+| Screen capture | DeepL Rust's own overlay | The desktop's screenshot dialog |
+| App block list | Works | X11 apps only |
+
+`DEEPL_RUST_WAYLAND=1` keeps the windows native Wayland instead of XWayland: sharper with fractional scaling, but the compositor then places the windows itself.
+
+**Build from source on Linux** (Ubuntu 22.04 or newer; other distributions need the same libraries):
+
+```bash
+sudo apt install pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
+  libx11-xcb-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev
+cargo build --release -p deepl-rust
+packaging/linux/package.sh target/release/deepl-rust 0.0.0 x86_64 dist   # AppImage and .deb (needs appimagetool)
+```
+
+See [`docs/LINUX_PORT.md`](docs/LINUX_PORT.md) for how each part works on Linux and what was tested where.
+
+---
 ## Keyboard Shortcuts
 
 | Action | Default Shortcut | Customizable |
