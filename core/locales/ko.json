@@ -497,5 +497,14 @@
   "notify.updated": "DeepL Rust가 {0}(으)로 업데이트되었습니다",
   "notify.updated_body": "백그라운드에서 업데이트했습니다. 설정과 기록은 유지됩니다.",
   "notify.whats_new": "새로운 기능",
-  "err.install": "설치할 수 없음: {0}"
+  "err.install": "설치할 수 없음: {0}",
+  "set.notifications": "Windows 알림",
+  "set.notifications_desc": "파일 번역이 백그라운드에서 끝나거나 DeepL Rust가 업데이트되면 알림 센터로 알려 줍니다.",
+  "look.accent": "강조 색",
+  "look.accent_desc": "단추, 선택된 탭, 선택 영역의 색입니다.",
+  "look.accent_deepl": "DeepL Rust 빨강",
+  "look.accent_windows": "Windows 강조 색",
+  "look.mica": "Mica 배경",
+  "look.mica_desc": "주 창 뒤에 바탕 화면 색이 비치는 Windows 11의 반투명 소재를 씁니다. 텍스트는 회색조로 부드럽게 표시됩니다.",
+  "look.mica_unsupported": "Windows 11 버전 22H2 이상이 필요합니다."
 }

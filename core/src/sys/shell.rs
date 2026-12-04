@@ -15,30 +15,6 @@ use crate::util::wide;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_NAME: &str = "DeepL Rust";
-/// The Run entry of the app's earlier name, Tolmach.
-const OLD_RUN_NAME: &str = "Tolmach";
-
-/// Moves a start-with-Windows entry left by the app's earlier name to the current one.
-pub fn adopt_old_autostart() {
-    let key = wide(RUN_KEY);
-    let old = wide(OLD_RUN_NAME);
-    let mut size = 0u32;
-    let found = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), old.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size)
-    } == 0;
-    if !found {
-        return;
-    }
-    unsafe {
-        let mut handle: HKEY = null_mut();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_SET_VALUE, &mut handle) == 0 {
-            RegDeleteValueW(handle, old.as_ptr());
-            RegCloseKey(handle);
-        }
-    }
-    let _ = set_autostart(true);
-}
-
 pub fn autostart_enabled() -> bool {
     let key = wide(RUN_KEY);
     let name = wide(RUN_NAME);

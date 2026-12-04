@@ -136,7 +136,22 @@ pub fn steps() -> Vec<Step> {
         snap_main("settings-files-translation"),
         Box::new(|cx, _, _| main_page(6, 3, cx)),
         snap_main("settings-looks"),
-        Box::new(|cx, _, _| main_page(6, 4, cx)),
+        // The same with this PC's Windows accent colour, light and dark.
+        Box::new(|cx, _, _| {
+            hub_mut(cx).settings.accent = "windows".into();
+            hub::apply_theme(cx);
+        }),
+        snap_main("settings-looks-accent"),
+        Box::new(|cx, _, _| {
+            set_theme(true, cx);
+            main_page(0, 0, cx);
+        }),
+        snap_main("main-translate-accent-dark"),
+        Box::new(|cx, _, _| {
+            hub_mut(cx).settings.accent = "deepl".into();
+            set_theme(false, cx);
+            main_page(6, 4, cx);
+        }),
         snap_main("settings-advanced"),
         Box::new(|cx, _, _| main_page(6, 6, cx)),
         snap_main("settings-about"),

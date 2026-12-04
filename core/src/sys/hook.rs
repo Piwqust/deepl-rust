@@ -117,6 +117,22 @@ pub enum TrayCommand {
     ToggleGesture,
     Settings,
     Quit,
+    /// From the taskbar jump list: the Write page.
+    Write,
+}
+
+impl TrayCommand {
+    /// The `--action <name>` names the taskbar jump list starts DeepL Rust with.
+    pub fn from_action(name: &str) -> Option<TrayCommand> {
+        Some(match name {
+            "clipboard" => TrayCommand::TranslateClipboard,
+            "screen" => TrayCommand::ScreenCapture,
+            "write" => TrayCommand::Write,
+            "settings" => TrayCommand::Settings,
+            "open" => TrayCommand::Open,
+            _ => return None,
+        })
+    }
 }
 
 pub enum SysEvent {
@@ -130,7 +146,12 @@ pub enum SysEvent {
     ClickOutside,
     /// Files to translate, handed over by a second start (File Explorer's "Translate with DeepL Rust").
     OpenFiles(Vec<std::path::PathBuf>),
+    /// The owner changed the accent colour or light/dark mode in Windows' settings.
+    ColorsChanged,
 }
+
+/// `COPYDATASTRUCT::dwData` of a jump list action sent by `send_action`.
+const COPY_ACTION: usize = 0x4452_4132;
 
 /// `COPYDATASTRUCT::dwData` of a file list sent by `send_files`.
 const COPY_FILES: usize = 0x4452_4631;
@@ -238,6 +259,15 @@ pub fn running() -> bool {
 /// take them.
 pub fn send_files(files: &[std::path::PathBuf]) -> bool {
     let text = files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n");
+    send_copydata(COPY_FILES, &text)
+}
+
+/// Hands a jump list action (`clipboard`, `screen`, `write`, `settings`) to the running copy.
+pub fn send_action(name: &str) -> bool {
+    send_copydata(COPY_ACTION, name)
+}
+
+fn send_copydata(kind: usize, text: &str) -> bool {
     let data: Vec<u16> = text.encode_utf16().collect();
     unsafe {
         let running = FindWindowW(wide(CLASS).as_ptr(), null());
@@ -247,7 +277,7 @@ pub fn send_files(files: &[std::path::PathBuf]) -> bool {
         // The running copy brings its window up; Windows lets it take the foreground from us.
         AllowSetForegroundWindow(ASFW_ANY);
         let copy = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
-            dwData: COPY_FILES,
+            dwData: kind,
             cbData: (data.len() * 2) as u32,
             lpData: data.as_ptr() as *mut c_void,
         };
@@ -378,6 +408,7 @@ fn emit(event: SysEvent) {
 }
 
 unsafe fn tray_menu(window: HWND) {
+    super::look::apply_menu_theme();
     let menu = CreatePopupMenu();
     let add = |id: usize, text: &str, flags: u32| {
         AppendMenuW(menu, MF_STRING | flags, id, wide(text).as_ptr());
@@ -742,11 +773,21 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         }
         WM_COPYDATA => {
             let copy = lparam as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
-            if copy.is_null() || (*copy).dwData != COPY_FILES || (*copy).lpData.is_null() {
+            if copy.is_null() || (*copy).lpData.is_null() || ((*copy).dwData != COPY_FILES && (*copy).dwData != COPY_ACTION) {
                 return 0;
             }
             let units = std::slice::from_raw_parts((*copy).lpData as *const u16, (*copy).cbData as usize / 2);
-            let files: Vec<std::path::PathBuf> = String::from_utf16_lossy(units)
+            let text = String::from_utf16_lossy(units);
+            if (*copy).dwData == COPY_ACTION {
+                return match TrayCommand::from_action(text.trim()) {
+                    Some(command) => {
+                        emit(SysEvent::Tray(command));
+                        1
+                    }
+                    None => 0,
+                };
+            }
+            let files: Vec<std::path::PathBuf> = text
                 .split('\n')
                 .filter(|line| !line.trim().is_empty())
                 .map(std::path::PathBuf::from)
@@ -767,6 +808,15 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         WM_REFRESH_TRAY => {
             add_tray(window, NIM_MODIFY);
             0
+        }
+        // Broadcast when the accent colour or app light/dark mode changes in Windows' settings.
+        WM_SETTINGCHANGE if lparam != 0 => {
+            let name = lparam as *const u16;
+            let len = (0..64).take_while(|&i| *name.add(i) != 0).count();
+            if String::from_utf16_lossy(std::slice::from_raw_parts(name, len)) == "ImmersiveColorSet" {
+                emit(SysEvent::ColorsChanged);
+            }
+            DefWindowProcW(window, message, wparam, lparam)
         }
         WM_STOP => {
             remove_tray(window);

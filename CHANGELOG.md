@@ -2,6 +2,32 @@
 
 ## 0.9.0 (2026-12-04)
 
+### Windows
+
+- **Jump list:** right-click DeepL Rust on the taskbar or in Start for *Translate clipboard*,
+  *Translate screen area*, *Write* and *Settings*. Each works whether or not DeepL Rust runs
+  (`deepl-rust.exe --action clipboard|screen|write|settings`), in the app language.
+- **Windows accent colour:** Settings → Appearance → *Accent colour* can follow the colour chosen
+  in Windows (buttons, the chosen tab, selections, links) and changes with it live.
+- **Mica background** (Windows 11 22H2 and later, off by default): Settings → Appearance →
+  *Mica background* puts Windows 11's translucent material behind the main window; cards, menus
+  and the mini window stay solid. Text in that window is smoothed in greyscale, as in other apps
+  with Mica.
+- **Dark tray menu:** the tray icon's menu follows the app's light or dark theme.
+- **Efficiency mode:** while only the tray icon is there (no main window, mini window hidden)
+  Windows runs DeepL Rust with EcoQoS; the first Ctrl+C, a shortcut or a tray click turns it off
+  before any window is shown.
+- **Windows notifications switch** in Settings → General.
+- **Explorer with many files:** selecting several files and choosing *Translate with DeepL Rust*
+  opens them as one batch; when DeepL Rust was not running, no file is lost while the first copy
+  starts.
+- The installed copy repairs its Start menu shortcut, Installed apps entry, Explorer entry and
+  jump list on start when one of them is missing or points elsewhere.
+- **Removed:** the one-time moves from the app's earlier names (Tolmach's folder and autostart,
+  CopyCopy's sign-in), unused since 0.3.
+
+### macOS (beta)
+
 - **macOS build (beta):** `DeepL-Rust-0.9.0-macos-universal.dmg`, one `DeepL Rust.app` for Apple
   silicon and Intel, macOS 13 or later. It lives in the menu bar; `⌘C+C` translates the selection
   (a listen-only event tap feeding the same detector as Windows), the shortcuts keep Control
@@ -12,8 +38,6 @@
   Finder's *Open With*. The app is signed ad hoc, not notarized: the README has the first-launch
   steps. It was built and checked on GitHub's macOS runners only (`docs/MACOS_PORT.md` lists what
   still needs a real Mac); a Mac build reports new versions but does not replace itself.
-- **Windows unchanged:** the Windows files under `core/src/sys` are untouched; the platform seam
-  only moved `Url` into `net/url.rs` and the file dialogs behind one helper.
 
 ## 0.8.0 (2026-12-04)
 
