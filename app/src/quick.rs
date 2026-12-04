@@ -30,11 +30,26 @@ gpui_kit::actions!(quick, [CopyResult, EditInApp, ReplaceSource, CloseQuick]);
 pub type LangDelegate = SearchableVec<SearchableGroup<Lang>>;
 pub type LangSelect = SelectState<LangDelegate>;
 
+/// Ctrl on Windows and Linux, Cmd on macOS. `KeyBinding::new` panics on GPUI's `secondary-`
+/// alias (only `KeyBinding::load` resolves it), so the modifier is spelled out per system.
+#[cfg(not(target_os = "macos"))]
+const COPY: &str = "ctrl-c";
+#[cfg(not(target_os = "macos"))]
+const EDIT: &str = "ctrl-e";
+#[cfg(not(target_os = "macos"))]
+const REPLACE: &str = "ctrl-r";
+#[cfg(target_os = "macos")]
+const COPY: &str = "cmd-c";
+#[cfg(target_os = "macos")]
+const EDIT: &str = "cmd-e";
+#[cfg(target_os = "macos")]
+const REPLACE: &str = "cmd-r";
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-c", CopyResult, Some("Quick")),
-        KeyBinding::new("secondary-e", EditInApp, Some("Quick")),
-        KeyBinding::new("secondary-r", ReplaceSource, Some("Quick")),
+        KeyBinding::new(COPY, CopyResult, Some("Quick")),
+        KeyBinding::new(EDIT, EditInApp, Some("Quick")),
+        KeyBinding::new(REPLACE, ReplaceSource, Some("Quick")),
         KeyBinding::new("escape", CloseQuick, Some("Quick")),
     ]);
 }
