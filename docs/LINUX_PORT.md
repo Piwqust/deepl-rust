@@ -38,9 +38,9 @@ there, and, honestly, what was only compiled and what actually ran.
 | Xvfb tests: Ctrl+C+C through XInput2 raw keys, Ctrl+Alt+W through the root key grab, window place/size/hide/show and work area, clipboard write/read and the XFixes change counter | Xvfb on CI and WSL (`core/src/sys/linux/xvfb_test.rs`); the keys are typed with XTest, which the test build accepts | passes |
 | Tesseract OCR on a rendered word ("HELLO", and "HI", which layout mode alone misses) | CI and WSL with `tesseract-ocr-eng` | passes |
 | Sealed store round trip, key file mode 0600, tampering detected | CI and WSL | passes |
-| The release binary starts on Xvfb with a private D-Bus session, makes its windows, hands a second start over to the first, and quits on `--quit` | CI (`packaging/linux/smoke.sh`, x86_64 and arm64 release jobs) and WSL | passes |
+| The release binary starts on Xvfb with a private D-Bus session, makes its windows, hands a second start over to the first, and quits on `--quit` | CI x86_64 (`packaging/linux/smoke.sh`) and WSL; arm64 runs it in the release job | passes on x86_64 |
 | The settings window renders (lavapipe software Vulkan on Xvfb) | WSL; screenshot: [`screenshots/linux-settings-xvfb.png`](screenshots/linux-settings-xvfb.png) | renders, mini window hidden |
-| AppImage and `.deb` are built; `dpkg-deb --info` reads the package | CI | builds |
+| AppImage and `.deb` are built; `dpkg-deb --info` reads the package (Depends from dpkg-shlibdeps: libc6 >= 2.35, libxcb1, libxkbcommon, plus the libraries GPUI opens at run time) | CI x86_64 | builds; never installed on a desktop yet |
 
 ### Compiled only, not run anywhere yet
 
