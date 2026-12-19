@@ -17,6 +17,7 @@ mod selftest;
 mod theme;
 mod widgets;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -45,7 +46,44 @@ fn fail(store: &Store, message: &str) {
     platform::error_box(message);
 }
 
+/// What `--version` and `--help` print; `None` starts the app.
+fn info(args: &[String]) -> Option<String> {
+    let version = concat!("DeepL Rust ", env!("CARGO_PKG_VERSION"));
+    match args.get(1).map(String::as_str) {
+        Some("--version" | "-V") => Some(version.to_string()),
+        Some("--help" | "-h") => {
+            let mut text = format!("{version}: an unofficial desktop client for DeepL\n\nUsage: deepl-rust [option]\n\n");
+            let mut option = |name: &str, what: &str| text.push_str(&format!("  {name:<22}{what}\n"));
+            option("--background", "start in the tray, without a window");
+            option("--translate <file>", "translate a document or picture");
+            if cfg!(target_os = "linux") {
+                option("--shortcut <name>", "tell the running copy: translate, write, replace or screen");
+            }
+            if cfg!(windows) {
+                option("--action <name>", "clipboard, screen, write or settings");
+                option("--portable", "run from where it is, without installing");
+                option("--uninstall", "remove the installed copy");
+            }
+            option("--quit", "quit the running copy");
+            option("--version, --help", "print this and exit");
+            Some(text.trim_end().to_string())
+        }
+        _ => None,
+    }
+}
+
 fn main() {
+    // First of all: these two only answer. No window, no file, no network.
+    if let Some(text) = info(&std::env::args().collect::<Vec<_>>()) {
+        // A windowed program has no console of its own: borrow the one it was started from.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+        let _ = writeln!(std::io::stdout(), "{text}");
+        return;
+    }
     // Before any thread starts: on a Wayland desktop the windows go through XWayland, where the
     // app can place, hide and focus them (core/src/sys/linux/session.rs).
     #[cfg(target_os = "linux")]
@@ -450,4 +488,30 @@ pub fn create_main(cx: &mut App) -> Result<(), String> {
     }
     hub_mut(cx).main = Some((main_handle, main));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::info;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn version_and_help_answer_instead_of_starting() {
+        let version = info(&args(&["deepl-rust", "--version"])).unwrap();
+        assert_eq!(version, format!("DeepL Rust {}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(info(&args(&["deepl-rust", "-V"])).unwrap(), version);
+        let help = info(&args(&["deepl-rust", "--help"])).unwrap();
+        assert!(help.starts_with(&version) && help.contains("--background") && help.contains("--quit"), "{help}");
+    }
+
+    #[test]
+    fn any_other_start_is_a_start() {
+        assert!(info(&args(&["deepl-rust"])).is_none());
+        assert!(info(&args(&["deepl-rust", "--background"])).is_none());
+        // a file of that name, handed over by the file manager
+        assert!(info(&args(&["deepl-rust", "--translate", "--help"])).is_none());
+    }
 }
