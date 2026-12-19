@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 (2026-12-19)
+
+- **Safer dependencies:** `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659; the second could crash the app on specially made JSON. Withdrawn releases of
+  `serde`, `pin-project-lite` and `sha2` are replaced.
+- `deepl-rust --version` and `deepl-rust --help` now print and exit. Before, they started the app.
+
 ## 0.10.0 (2026-12-04)
 
 ### Linux (new)
